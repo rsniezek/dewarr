@@ -151,6 +151,8 @@ def wanted_protocol(protocol):
         return "nzb"
     if protocol == "soulseek":
         return "soulseek"
+    if protocol == "direct":
+        return "direct"
     return "torrent"
 
 

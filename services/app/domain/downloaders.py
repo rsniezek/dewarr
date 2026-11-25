@@ -24,9 +24,13 @@ from app.domain.source_network import check_actor
 from app.security import decrypt_secrets
 
 TORRENT_KINDS = {"qbittorrent", "transmission", "deluge"}
-DOWNLOAD_KINDS = {*TORRENT_KINDS, "sabnzbd", "nzbget"}
-TRANSFER_KINDS = {*DOWNLOAD_KINDS, "slskd"}
 USENET_KINDS = {"sabnzbd", "nzbget"}
+# Integrations that own their transfer end to end (no external daemon state
+# machine to poll): chomikujd streams the file list itself.
+DIRECT_KINDS = {"chomikuj"}
+DOWNLOAD_KINDS = {*TORRENT_KINDS, *USENET_KINDS}
+TRANSFER_KINDS = {*DOWNLOAD_KINDS, "slskd", *DIRECT_KINDS}
+CONFIGURABLE_KINDS = {*DOWNLOAD_KINDS, *DIRECT_KINDS}
 
 
 def client_protocol(kind):
@@ -36,13 +40,17 @@ def client_protocol(kind):
         return "torrent"
     if kind == "slskd":
         return "soulseek"
+    if kind in DIRECT_KINDS:
+        return "direct"
     return None
 
 
 def client_features(row):
     operations = row.capabilities.get("operations", [])
     return {
-        "attempt_tagging": row.kind == "qbittorrent" or "attempt-tagging" in operations,
+        "attempt_tagging": row.kind == "qbittorrent"
+        or row.kind in DIRECT_KINDS
+        or "attempt-tagging" in operations,
         "in_client_rename": row.kind == "qbittorrent",
         "categories": row.kind != "deluge" or "categories" in operations,
         "sequential_first_last": False,
@@ -251,7 +259,12 @@ async def remember_download_root(db, row, observed_path):
 
 async def connection_or_404(db, connection_id):
     row = await db.get(Integration, connection_id, populate_existing=True)
-    if not row or row.deleted_at or row.kind not in DOWNLOAD_KINDS or row.owner_id is not None:
+    if (
+        not row
+        or row.deleted_at
+        or row.kind not in CONFIGURABLE_KINDS
+        or row.owner_id is not None
+    ):
         raise HTTPException(404, "Downloader connection not found")
     return row
 
@@ -308,11 +321,15 @@ async def test_connection(user_id, connection_id):
             client = DelugeClient(
                 endpoint, credentials.get("username", ""), credentials.get("password", "")
             )
+        elif kind in DIRECT_KINDS:
+            from app.adapters.chomikuj import ChomikujClient
+
+            client = ChomikujClient(endpoint, credentials.get("token", ""))
         else:
             client = QbitClient(endpoint, credentials["username"], credentials["password"])
         async with asyncio.timeout(TEST_TIMEOUT), client:
             capabilities = await client.capabilities()
-            if client_managed:
+            if client_managed and kind not in DIRECT_KINDS:
                 observed_path = await client.download_location(category)
     except AdapterError as error:
         failure = error

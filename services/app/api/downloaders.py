@@ -35,7 +35,9 @@ router = APIRouter(prefix="/downloaders", tags=["downloaders"])
 
 class DownloaderInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget"] = "qbittorrent"
+    kind: Literal[
+        "qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "chomikuj"
+    ] = "qbittorrent"
     name: str = Field(default="qBittorrent", min_length=1, max_length=120)
     base_url: str = Field(max_length=2000)
     username: SecretStr | None = Field(default=None, min_length=1, max_length=300)
@@ -87,7 +89,9 @@ class DownloaderMappingView(DownloadMapping):
 
 class DownloaderView(BaseModel):
     id: UUID
-    kind: Literal["qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "slskd"]
+    kind: Literal[
+        "qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "slskd", "chomikuj"
+    ]
     name: str
     base_url: str
     enabled: bool
@@ -269,6 +273,12 @@ async def save(body, admin, db, connection_id=None):
             secrets = {"api_key": body.api_key.get_secret_value()}
         if not secrets.get("api_key"):
             raise HTTPException(422, "Enter an API key when connecting SABnzbd")
+    elif body.kind in downloaders.DIRECT_KINDS:
+        # The daemon holds the chomikuj account; dewarr only keeps an optional
+        # shared secret for the local API.
+        secrets = decrypt_secrets(row.encrypted_secrets) if same_endpoint else {}
+        if body.api_key:
+            secrets = {"token": body.api_key.get_secret_value()}
     else:
         secrets = (
             decrypt_secrets(row.encrypted_secrets)
@@ -307,7 +317,7 @@ async def save(body, admin, db, connection_id=None):
         or (previous_config.get("save_path", "") if same_folder else ""),
         "category": body.category,
         "mappings": mappings,
-        "client_managed": body.save_path is None,
+        "client_managed": body.save_path is None and body.kind not in downloaders.DIRECT_KINDS,
     }
     row.credential_generation += 1
     row.capabilities = {}

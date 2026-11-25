@@ -41,7 +41,7 @@ from app.db.session import session_factory
 from app.domain import automatic_dispatch, capacity, download_memberships
 from app.domain.acquisition import RequestSpec, evaluate, validate_request
 from app.domain.acquisition_selection import configuration_current, owned_selection
-from app.domain.downloaders import SETTINGS_LOCK, relative_to
+from app.domain.downloaders import DIRECT_KINDS, SETTINGS_LOCK, relative_to
 from app.domain.operations import transaction_lock
 from app.domain.release_profiles import DEFAULTS_LOCK
 from app.domain.source_artifacts import artifact_bytes, member
@@ -61,9 +61,20 @@ def hashes(selection):
     return {value for value in (descriptor.infohash_v1, descriptor.infohash_v2) if value}
 
 
+DIRECT_PARSERS = {"chomikuj-file-list"}
+
+
+def direct_release(selection):
+    """A file list the downloader executes itself (no torrent/NZB metainfo)."""
+    return selection.frozen["descriptor"].get("parser") in DIRECT_PARSERS
+
+
 def identities(selection):
     descriptor = selection.frozen["descriptor"]
-    if descriptor.get("parser") == "slskd-file-list" or descriptor.get("protocol") == "nzb":
+    if (
+        descriptor.get("parser") in {"slskd-file-list", *DIRECT_PARSERS}
+        or descriptor.get("protocol") == "nzb"
+    ):
         digest = descriptor.get("artifact_sha256")
         if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
             return {digest}
@@ -480,7 +491,7 @@ async def recheck(db, user, identifier):
 
 
 async def find(client, selection, tag):
-    if nzb_release(selection):
+    if nzb_release(selection) or direct_release(selection):
         return await client.find(attempt_tag=tag, torrent_hash=None)
     found = {}
     for digest in sorted(hashes(selection)):
@@ -496,6 +507,24 @@ def transfer_stage(selection, state):
             return "held", "The Usenet client reported a failed download"
         if not state.completed:
             return "downloading", "Transfer associated; waiting for the Usenet client to finish"
+        return (
+            "complete",
+            "Download complete; file inspection and library confirmation are still required",
+        )
+    if selection is not None and direct_release(selection):
+        if getattr(state, "failed", False) or state.state == "failed":
+            return "held", "The direct transfer failed; review it in the source"
+        if not state.completed and not getattr(state, "reported_complete", False):
+            return "downloading", "Transferring from the direct source"
+        expected = {
+            item["path"]: item["size_bytes"] for item in selection.frozen["descriptor"]["files"]
+        }
+        actual = {item.relative_path: item.size_bytes for item in state.files}
+        if (
+            expected != actual
+            or state.total_bytes != selection.frozen["descriptor"]["torrent_bytes"]
+        ):
+            return "held", "Completed files differ from the saved file list; review the transfer"
         return (
             "complete",
             "Download complete; file inspection and library confirmation are still required",
@@ -776,6 +805,119 @@ async def observe_soulseek(
         )
 
 
+def direct_files(frozen):
+    """Pair saved descriptor paths with the release's chomikuj file ids."""
+    from app.adapters.chomikuj import ChomikujFile
+
+    descriptor = frozen["descriptor"]
+    details = (frozen.get("release") or {}).get("details") or {}
+    by_name = {str(item.get("name")): item for item in details.get("files") or []}
+    files = []
+    for item in descriptor["files"]:
+        path = item["path"]
+        name = path.split("/", 1)[1] if "/" in path else path
+        meta = by_name.get(name)
+        if not meta or not meta.get("file_id"):
+            raise AdapterError(FailureKind.PARSER, "Saved chomikuj file list is missing a file id")
+        files.append(
+            ChomikujFile(
+                file_id=str(meta["file_id"]),
+                name=name,
+                size_bytes=item["size_bytes"],
+            )
+        )
+    return files
+
+
+async def observe_direct(
+    identifier, token, *, endpoint, token_value, frozen, already_submitted, repair_id
+):
+    """Submit one chomikujd transfer, then only observe it. Same fencing as Soulseek."""
+    from app.adapters.chomikuj import ChomikujClient
+    from app.domain.download_repairs import finish as finish_repair
+    from app.domain.download_repairs import require_repair_actor
+
+    release = frozen["release"]
+    async with asyncio.timeout(NETWORK_SECONDS), ChomikujClient(endpoint, token_value) as client:
+        if not already_submitted:
+            files = direct_files(frozen)
+            storage = await capacity.observe_download(frozen)
+            async with session_factory()() as db, db.begin():
+                attempt, current = await locked(db, identifier)
+                if (
+                    attempt.run_token != token
+                    or attempt.state != "preflight"
+                    or attempt.lease_until <= datetime.now(UTC)
+                ):
+                    return
+                if automatic_dispatch.consent(current):
+                    await transaction_lock(db, DEFAULTS_LOCK)
+                await authority(db, current, wanted=True)
+                await capacity.admit(db, attempt, current, storage)
+                await capacity.submitted(db, attempt)
+                attempt.external_may_exist, attempt.state = True, "submitting"
+                attempt.message = "Submission recorded; uncertain outcomes will only be reconciled"
+                (await db.get(Operation, attempt.operation_id)).message = attempt.message
+            await client.submit(
+                transfer_id=str(identifier),
+                source_id=str(release.get("source_id") or ""),
+                files=files,
+                destination=frozen["downloader"]["save_path"],
+                folder_name=frozen["descriptor"]["name"],
+            )
+        try:
+            state = await client.status(str(identifier))
+        except AdapterError as error:
+            if error.kind != FailureKind.NOT_FOUND:
+                raise
+            raise AdapterError(
+                FailureKind.UNCERTAIN,
+                "The direct transfer is not visible yet; still checking",
+            ) from error
+        if state.failed:
+            try:
+                await client.cancel(str(identifier))
+            except AdapterError:
+                # The attempt is still recorded as held, so a missed cancel is visible.
+                pass
+    state.save_path = frozen["downloader"]["save_path"]
+    folder = frozen["descriptor"]["name"]
+    for item in state.files:
+        if not item.relative_path.startswith(folder + "/"):
+            item.relative_path = f"{folder}/{item.relative_path}"
+    async with session_factory()() as db, db.begin():
+        attempt, current = await locked(db, identifier)
+        if attempt.run_token != token:
+            return
+        repair = await db.get(DownloadRepair, repair_id) if repair_id else None
+        if repair:
+            await require_repair_actor(db, repair)
+        await authority(
+            db,
+            current,
+            wanted=False,
+            configuration=repair.configuration if repair else None,
+        )
+        if repair and state.completed:
+            await finish_repair(
+                db,
+                repair,
+                "applied",
+                "Updated connections verified against the existing transfer; no download was added",
+            )
+        needs_import = await finish_observation(db, attempt, current, state)
+        if attempt.state == "complete":
+            await capacity.downloaded(db, attempt, needs_import=bool(needs_import))
+        db.add(
+            AuditEvent(
+                actor_id=attempt.owner_id,
+                action="acquisition.download.observed",
+                entity_id=attempt.id,
+                detail={"state": attempt.state, "source": "chomikuj"},
+            )
+        )
+
+
 async def run(identifier):
     """Persist the irreversible boundary before add; all subsequent runs only find."""
     token = uuid4()
@@ -853,6 +995,17 @@ async def run(identifier):
                 token,
                 endpoint=endpoint,
                 api_key=credentials["api_key"],
+                frozen=frozen,
+                already_submitted=already_submitted,
+                repair_id=repair_id,
+            )
+            return
+        if kind in DIRECT_KINDS:
+            await observe_direct(
+                identifier,
+                token,
+                endpoint=endpoint,
+                token_value=credentials.get("token", ""),
                 frozen=frozen,
                 already_submitted=already_submitted,
                 repair_id=repair_id,
@@ -1030,7 +1183,7 @@ async def run(identifier):
             )
             # A refused Soulseek enqueue did not keep a batch, so the slot can be freed.
             if (
-                kind == "slskd"
+                (kind == "slskd" or kind in DIRECT_KINDS)
                 and isinstance(error, AdapterError)
                 and error.kind in {FailureKind.NOT_FOUND, FailureKind.UNSUPPORTED}
             ):

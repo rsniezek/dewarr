@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from app.domain.automatic_routes import AutomaticRoutes, selection_clients
 from app.domain.automatic_selection import AutomaticSelectionInput
-from app.domain.downloaders import client_protocol
+from app.domain.downloaders import DIRECT_KINDS, TRANSFER_KINDS, client_protocol
 
 REVISION = "ab" * 32
 
@@ -14,7 +14,14 @@ def test_client_protocol_follows_the_download_kind():
     assert client_protocol("qbittorrent") == "torrent"
     assert client_protocol("sabnzbd") == "nzb"
     assert client_protocol("nzbget") == "nzb"
+    assert client_protocol("slskd") == "soulseek"
+    assert client_protocol("chomikuj") == "direct"
     assert client_protocol("other") is None
+
+
+def test_direct_kinds_are_transfer_kinds():
+    assert DIRECT_KINDS == {"chomikuj"}
+    assert DIRECT_KINDS <= TRANSFER_KINDS
 
 
 def test_unset_fallback_stays_out_of_route_snapshots():

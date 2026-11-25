@@ -150,7 +150,7 @@ async def inherit(db, user, spec, profile, options, *, include_fallback=True):
 
 async def other_client(db, preferences, primary):
     protocol = client_protocol(primary.kind)
-    if protocol == "soulseek":
+    if protocol in {"soulseek", "direct"}:
         return None
     wanted = "nzb" if protocol == "torrent" else "torrent"
     other_id = await protocol_default(db, preferences, wanted)
