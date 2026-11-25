@@ -186,6 +186,37 @@ class ChomikujClient:
             eta_seconds=body.get("eta_seconds"),
         )
 
+    async def manifest(self, *, source_id=None, files=None):
+        """Byte-exact sizes for the files a descriptor will freeze.
+
+        chomikuj listing sizes are whole kilobytes, so a descriptor built from
+        them would fail the manifest check against the downloaded files. The
+        sidecar resolves the real sizes from the signed download; it answers
+        ``exact: false`` rather than inventing a size, and an inexact manifest
+        must never be frozen.
+        """
+        payload = {}
+        if source_id:
+            payload["source_id"] = str(source_id)
+        if files:
+            payload["files"] = [
+                {"file_id": str(item["file_id"]), "name": str(item.get("name") or "")}
+                for item in files
+            ]
+        body = await self.request("POST", "/manifest", json=payload, operation="manifest")
+        if not body.get("exact"):
+            unresolved = [
+                _safe(item.get("name") or item.get("file_id"), 120)
+                for item in body.get("files") or []
+                if not item.get("size_exact")
+            ]
+            raise AdapterError(
+                FailureKind.PARSER,
+                "chomikujd could not resolve exact file sizes"
+                + (f" for {len(unresolved)} file(s)" if unresolved else ""),
+            )
+        return body
+
     async def search(self, query: str, author: str = "", medium: str | None = None):
         """Release search; used by the source adapter in a later patch."""
         body = await self.request(

@@ -182,3 +182,53 @@ def test_client_state_parses_sidecar_payload():
     assert parsed.reported_complete is True
     assert parsed.files[0].complete is True
     assert parsed.state == "complete"
+
+
+async def test_manifest_returns_byte_exact_files():
+    async with ChomikujClient("http://127.0.0.1:8210") as client:
+
+        async def fake_request(method, path, *, json=None, params=None, operation=None):
+            assert (method, path, operation) == ("POST", "/manifest", "manifest")
+            assert json == {"source_id": "folder:12196866:1783"}
+            return {
+                "exact": True,
+                "total_bytes": 30,
+                "files": [
+                    {"file_id": "9001", "name": "01.mp3", "size_bytes": 10, "size_exact": True},
+                    {"file_id": "9002", "name": "02.mp3", "size_bytes": 20, "size_exact": True},
+                ],
+            }
+
+        client.request = fake_request
+        body = await client.manifest(source_id="folder:12196866:1783")
+
+    assert body["exact"] is True
+    assert {item["size_bytes"] for item in body["files"]} == {10, 20}
+
+
+async def test_manifest_refuses_a_kb_rounded_or_unresolved_list():
+    async with ChomikujClient("http://127.0.0.1:8210") as client:
+
+        async def fake_request(method, path, *, json=None, params=None, operation=None):
+            # A KB-rounded size would never match the file on disk.
+            return {
+                "exact": False,
+                "files": [
+                    {"file_id": "9001", "name": "01.mp3", "size_bytes": 10, "size_exact": True},
+                    {
+                        "file_id": "9002",
+                        "name": "02.mp3",
+                        "size_bytes": 2048,
+                        "size_exact": False,
+                        "error": "size unavailable",
+                    },
+                ],
+            }
+
+        client.request = fake_request
+        with pytest.raises(AdapterError) as error:
+            await client.manifest(source_id="folder:9:55")
+
+    assert error.value.kind == FailureKind.PARSER
+    assert "exact file sizes" in str(error.value)
+    assert "1 file(s)" in str(error.value)
