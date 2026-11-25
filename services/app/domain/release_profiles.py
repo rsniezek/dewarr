@@ -544,11 +544,25 @@ def assess_release(release, work, preferences, medium="all"):
     known = set().union(*(identifier_values(value) for value in work.get("identifiers") or []))
     same_edition = bool(known & identifier_values(getattr(release, "isbn", None)))
     parsed_authors = indexer_title_authors(release, work)
+    # A translated title is a different title. A Polish edition therefore has to
+    # arrive with explicit evidence: the resolver recorded which LubimyCzytaj
+    # edition it is (and how it linked it: original title, ISBN/ASIN, shared
+    # series+volume). Without that, the release is judged on its own title only.
+    resolution = release.details.get("edition_resolution") or {}
+    if not isinstance(resolution, dict):
+        resolution = {}
+    resolved_confidence = str(resolution.get("confidence") or "")
+    resolved_authors = {normalized(a) for a in resolution.get("authors") or []}
+    resolution_author_agrees = bool(resolved_authors) and bool(resolved_authors & work_authors)
+    resolution_corroborates = resolved_confidence == "corroborated" and resolution_author_agrees
+    resolution_possible = resolved_confidence == "possible" and resolution_author_agrees
     identity = (
         "corroborated"
-        if ((title_agrees or same_edition) and authors & work_authors) or parsed_authors
+        if resolution_corroborates
+        or ((title_agrees or same_edition) and authors & work_authors)
+        or parsed_authors
         else "possible"
-        if title_agrees or same_edition or (expected and expected in title)
+        if resolution_possible or title_agrees or same_edition or (expected and expected in title)
         else "unmatched"
     )
     if authors and work_authors and not authors & work_authors:
@@ -563,9 +577,22 @@ def assess_release(release, work, preferences, medium="all"):
     if identity != "corroborated":
         if not part:
             review.append("Confirm this release contains the selected title and author")
+    elif resolution_corroborates:
+        explanation.append(
+            'Resolved to the Polish edition "'
+            f'{resolution.get("title") or ""}" on LubimyCzytaj'
+            + (f" ({resolution.get('matched_by')})" if resolution.get("matched_by") else "")
+            + "; file identity still needs inspection"
+        )
     else:
         explanation.append(
             "Source title and author agree with the catalog; file identity still needs inspection"
+        )
+    if resolution_corroborates or resolution_possible:
+        review.append(
+            "Confirm the source folder contains that edition ("
+            + str(resolution.get("title") or "Polish edition")
+            + ")"
         )
     if parsed_authors:
         explanation.append("Author parsed from the release name and matched to the catalog")
@@ -575,6 +602,8 @@ def assess_release(release, work, preferences, medium="all"):
         )
     if release.details.get("language_basis") == "release_title":
         explanation.append("Language reported in the release name")
+    if release.details.get("language_basis") == "edition_resolution":
+        explanation.append("Language taken from the resolved Polish edition")
     if same_edition:
         explanation.append("The source's ISBN or ASIN matches an edition of this book")
     if dramatized:
@@ -587,6 +616,11 @@ def assess_release(release, work, preferences, medium="all"):
     if release.protocol == "soulseek":
         if not getattr(release, "files", None):
             blocked.append("Soulseek did not return a downloadable file list")
+    elif release.protocol == "direct":
+        # A direct source (chomikuj) transfers the frozen file list itself; the
+        # file list is the download contract, so it must be present.
+        if not getattr(release, "files", None):
+            blocked.append("The direct source did not return a downloadable file list")
     elif (
         release.protocol not in {"torrent", "nzb"}
         or getattr(release, "acquisition_supported", True) is False

@@ -8,9 +8,19 @@ is a thin, redaction-safe HTTP client.
 Protocol notes: the sidecar API is local-only, carries no credentials in
 responses, and reports per-file byte progress so inspections can compare
 exactly against the saved descriptor.
+
+Search results are *source claims*: a folder name and a byte-estimated file
+list. Sizes are kilobytes upstream, so a release is never frozen from a search
+result; ``manifest()`` supplies byte-exact sizes first. A Polish title is a
+different title to dewarr, so a release that belongs to an English work carries
+``details["edition_resolution"]`` produced by ``domain.edition_resolution``.
 """
 
 import asyncio
+import os
+import re
+from datetime import datetime
+from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, Field
@@ -21,6 +31,7 @@ from app.adapters.contracts import (
     DownloadFile,
     DownloadState,
     FailureKind,
+    Release,
 )
 
 TIMEOUT = 15
@@ -41,6 +52,174 @@ class ChomikujFile(BaseModel):
     file_id: str
     name: str
     size_bytes: int = Field(ge=0)
+
+
+AUDIO_FORMATS = frozenset(
+    {"mp3", "m4a", "m4b", "flac", "ogg", "opus", "wav", "aac", "wma", "ape", "alac"}
+)
+EBOOK_FORMATS = frozenset(
+    {"epub", "mobi", "azw3", "azw", "pdf", "fb2", "djvu", "txt", "rtf", "doc", "docx", "html"}
+)
+
+
+class ChomikujRelease(Release):
+    """One chomikuj folder (or single file) as a source observation."""
+
+    source: Literal["chomikuj"] = "chomikuj"
+    title: str
+    protocol: Literal["direct"] = "direct"
+    observed_at: datetime
+    folder_id: str | None = None
+    folder_name: str | None = None
+    account_id: str | None = None
+    files: list[ChomikujFile] = Field(default_factory=list)
+    # Byte-exactness of the listed sizes: false for search results, true after
+    # the sidecar's /manifest resolves Content-Length per file.
+    size_exact: bool = False
+    acquisition_supported: bool = True
+    limitation: str | None = None
+
+
+def _format(name: str) -> str:
+    """A real extension only: "02.Bratobójca - Jay Kristoff" has none."""
+
+    extension = os.path.splitext(str(name or ""))[1].lstrip(".").lower()
+    return extension if re.fullmatch(r"[a-z0-9]{1,5}", extension) else ""
+
+
+def result_formats(result: dict[str, Any], files: list[dict[str, Any]]) -> list[str]:
+    """Extensions from file names plus the type chomikujd reported.
+
+    chomikuj names frequently carry no extension at all ("... Wojna Lotosowa
+    (2) epub"), so the reported file type is the only format evidence there.
+    """
+
+    formats = {_format(item.get("name")) for item in files} - {""}
+    reported = str(result.get("file_type") or "").strip().lower()
+    if reported:
+        formats.add(reported)
+    return sorted(formats)
+
+
+def result_medium(
+    files: list[dict[str, Any]], formats: list[str] | None = None
+) -> Literal["audio", "ebook"] | None:
+    formats = set(
+        formats if formats is not None else {_format(item.get("name")) for item in files}
+    ) - {""}
+    if formats & AUDIO_FORMATS:
+        return "audio"
+    if formats & EBOOK_FORMATS:
+        return "ebook"
+    return None
+
+
+def _resolution_for(
+    result: dict[str, Any], resolutions: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """Attach an edition resolution only when its title names this folder.
+
+    chomikuj folders are user-named, so the folder title ("Wojna Lotosowa") and
+    the volume title ("Bratobójca") rarely agree. The edition title or its
+    series+volume has to appear in the folder or file names; nothing is guessed.
+    """
+
+    from app.domain.edition_resolution import title_key
+
+    haystack = " ".join(
+        [title_key(result.get("title")), title_key(result.get("folder_name"))]
+        + [title_key(item.get("name")) for item in result.get("files") or []]
+    )
+    if not haystack.strip():
+        return None
+    tokens = haystack.split()
+
+    def volume_token(value: str, index: str) -> bool:
+        cleaned = value.strip(".-_()[]")
+        return bool(cleaned) and cleaned.lstrip("0") == index
+
+    for resolution in resolutions:
+        title = title_key(resolution.get("title"))
+        if title and len(title) >= 4 and title in haystack:
+            return resolution
+        series = title_key(resolution.get("series"))
+        value_index = str(resolution.get("series_index") or "").strip()
+        if (
+            series
+            and value_index
+            and series in haystack
+            and any(volume_token(token, value_index) for token in tokens)
+        ):
+            return resolution
+    return None
+
+
+def release_from_result(
+    result: dict[str, Any],
+    *,
+    resolutions: list[dict[str, Any]] | None = None,
+    observed_at: datetime,
+) -> ChomikujRelease:
+    """Build a source release from one chomikujd /search result (no I/O)."""
+
+    files = [
+        ChomikujFile(
+            file_id=str(item.get("file_id")),
+            name=str(item.get("name")),
+            size_bytes=max(0, int(item.get("size_bytes") or 0)),
+        )
+        for item in result.get("files") or []
+        if item.get("file_id") and item.get("name")
+    ]
+    title = str(result.get("title") or (files[0].name if files else "")).strip()
+    resolution = _resolution_for(result, resolutions or [])
+    formats = result_formats(result, [item.model_dump() for item in files])
+    details: dict[str, Any] = {
+        "source_id": str(result.get("source_id") or ""),
+        "folder_id": result.get("folder_id"),
+        "folder_name": result.get("folder_name"),
+        "account_id": result.get("account_id"),
+        "files": [item.model_dump() for item in files],
+        "size_exact": bool(result.get("size_exact")),
+    }
+    language = None
+    if resolution:
+        details["edition_resolution"] = resolution
+        language = resolution.get("language")
+        details["language_basis"] = "edition_resolution"
+    return ChomikujRelease(
+        source_id=str(result.get("source_id") or ""),
+        raw_title=str(result.get("raw_title") or title),
+        title=title,
+        observed_at=observed_at,
+        medium=result_medium([item.model_dump() for item in files], formats),
+        formats=formats,
+        size_bytes=sum(item.size_bytes for item in files) or None,
+        language=language,
+        folder_id=(str(result["folder_id"]) if result.get("folder_id") is not None else None),
+        folder_name=result.get("folder_name"),
+        account_id=(str(result["account_id"]) if result.get("account_id") is not None else None),
+        files=files,
+        size_exact=bool(result.get("size_exact")),
+        details=details,
+        limitation=(
+            None
+            if result.get("size_exact")
+            else "Listing sizes are KB-rounded; /manifest is required before freezing"
+        ),
+    )
+
+
+def releases_from_results(
+    results: list[dict[str, Any]],
+    *,
+    resolutions: list[dict[str, Any]] | None = None,
+    observed_at: datetime,
+) -> list[ChomikujRelease]:
+    return [
+        release_from_result(result, resolutions=resolutions, observed_at=observed_at)
+        for result in results
+    ]
 
 
 def _safe(value, limit=300):

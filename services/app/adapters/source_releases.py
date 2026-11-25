@@ -5,24 +5,28 @@ from typing import Annotated
 from pydantic import Field
 
 from app.adapters.audiobookbay import ABBRelease
+from app.adapters.chomikuj import ChomikujRelease
 from app.adapters.mam import MAMRelease
 from app.adapters.prowlarr import ProwlarrRelease
 from app.adapters.slskd import SlskdRelease
 
 SourceRelease = Annotated[
-    MAMRelease | ProwlarrRelease | ABBRelease | SlskdRelease, Field(discriminator="source")
+    MAMRelease | ProwlarrRelease | ABBRelease | SlskdRelease | ChomikujRelease,
+    Field(discriminator="source"),
 ]
 RELEASE_TYPES = {
     "mam": MAMRelease,
     "prowlarr": ProwlarrRelease,
     "audiobookbay": ABBRelease,
     "slskd": SlskdRelease,
+    "chomikuj": ChomikujRelease,
 }
 SOURCE_NAMES = {
     "mam": "MAM",
     "prowlarr": "Prowlarr indexers",
     "audiobookbay": "AudiobookBay",
     "slskd": "Soulseek",
+    "chomikuj": "chomikuj.pl",
 }
 
 
