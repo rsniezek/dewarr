@@ -271,7 +271,7 @@ async def start(db, user, work_id, body, key, *, pack_origin=None, only_sources=
         },
         message="Searching connected sources"
         if sources
-        else "Connect MAM, AudiobookBay, Prowlarr, or Soulseek to search releases",
+        else "Connect MAM, AudiobookBay, Prowlarr, Soulseek or chomikuj.pl to search releases",
         status="queued" if sources else "completed",
     )
     preparation = (
@@ -553,6 +553,53 @@ async def run(identifier, source):
         if datetime.fromisoformat(payload["expires_at"]) <= datetime.now(UTC):
             raise HTTPException(409, "Search expired. Start a new search.")
         generation = payload["sources"][source]["generation"]
+        if source == "chomikuj":
+            from app.domain import chomikuj_connection
+
+            try:
+                if not await update_unit(
+                    identifier,
+                    source,
+                    token,
+                    source,
+                    {"state": "running", "message": "Searching chomikuj.pl"},
+                ):
+                    return
+                releases, generation = await chomikuj_connection.search(
+                    owner_id,
+                    {
+                        "q": payload["query"],
+                        "title": payload["work"]["title"],
+                        "authors": payload["work"]["authors"],
+                        "series": payload["work"].get("series") or [],
+                        "identifiers": payload.get("identifiers") or [],
+                        "medium": payload.get("medium") or "all",
+                        "observed_at": datetime.now(UTC),
+                    },
+                    expected_generation=generation,
+                )
+                if not await update_unit(
+                    identifier,
+                    source,
+                    token,
+                    source,
+                    {
+                        "state": "completed",
+                        "message": "Results received",
+                        "has_more": False,
+                        "observed_at": datetime.now(UTC).isoformat(),
+                    },
+                    [(release, None) for release in releases],
+                    generation,
+                ):
+                    return
+            except AdapterError as error:
+                if error.kind == FailureKind.RATE_LIMIT:
+                    raise
+                await update_unit(
+                    identifier, source, token, source, {"state": "failed", "message": str(error)}
+                )
+            return
         if source == "slskd":
             from app.domain.slskd_connection import search as slskd_search
 

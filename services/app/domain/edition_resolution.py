@@ -23,6 +23,8 @@ work and a Polish edition; the LubimyCzytaj provider must expose it (it is
 
 from __future__ import annotations
 
+import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -33,6 +35,11 @@ from app.domain.release_profiles import identifier_values
 from app.domain.title_matching import words
 
 MAX_QUERIES = 3
+# The provider scrapes LubimyCzytaj, so a resolved work is reused instead of
+# re-scraped on every source search (a search can be repeated within minutes).
+CACHE_TTL_SECONDS = 12 * 3600
+CACHE_MAX_ENTRIES = 256
+_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 # A work resolves to volumes of one series, so two volume titles plus the
 # series name are enough; more titles would only crowd out the series query.
 MAX_TITLE_QUERIES = 2
@@ -226,6 +233,7 @@ async def plan(
     warnings: list[str] = []
     editions: list[LubimyCzytacEdition] = []
     seen: set[tuple[str, str, str]] = set()
+    failed = False
 
     attempts: list[tuple[str, str]] = []
     if title:
@@ -237,6 +245,7 @@ async def plan(
         try:
             found = await client.search(title=query, author=author, medium=medium)
         except AdapterError as error:
+            failed = True
             warnings.append(f'LubimyCzytaj lookup for "{query}" failed: {error}')
             break
         for edition in found:
@@ -256,7 +265,59 @@ async def plan(
         )
     return {
         "work_title": title,
+        "failed": failed,
         "matches": [edition_details(match, work) for match in matches],
         "queries": edition_queries(work, matches, primary_author=primary),
         "warnings": warnings,
     }
+
+
+def cache_key(work: dict[str, Any], medium: str | None) -> tuple[str, str]:
+    return (
+        "|".join(
+            [
+                title_key(work.get("title")),
+                ",".join(sorted(credit_key(str(author)) for author in work.get("authors") or [])),
+                ",".join(sorted(str(value) for value in work.get("identifiers") or [])),
+                ",".join(
+                    f"{title_key(item.get('name'))}:{item.get('position')}"
+                    for item in work.get("series") or []
+                    if isinstance(item, dict)
+                ),
+            ]
+        ),
+        str(medium or ""),
+    )
+
+
+def clear_cache() -> None:
+    _CACHE.clear()
+
+
+async def cached_plan(
+    work: dict[str, Any],
+    medium: str | None,
+    load: Callable[[], Awaitable[dict[str, Any]]],
+    *,
+    ttl: float = CACHE_TTL_SECONDS,
+    now: Callable[[], float] = time.monotonic,
+    cacheable: Callable[[dict[str, Any]], bool] | None = None,
+) -> dict[str, Any]:
+    """Reuse a resolved work for ``ttl`` seconds; never cache a failed load."""
+
+    key = cache_key(work, medium)
+    current = now()
+    entry = _CACHE.get(key)
+    if entry is not None and current - entry[0] < ttl:
+        return entry[1]
+    result = await load()
+    if cacheable is not None and not cacheable(result):
+        # A provider outage must not pin "no Polish edition" for half a day.
+        return result
+    if len(_CACHE) >= CACHE_MAX_ENTRIES:
+        for stale in [item for item, (stamp, _) in _CACHE.items() if current - stamp >= ttl]:
+            _CACHE.pop(stale, None)
+        while len(_CACHE) >= CACHE_MAX_ENTRIES:
+            _CACHE.pop(next(iter(_CACHE)))
+    _CACHE[key] = (current, result)
+    return result

@@ -302,6 +302,12 @@ async def save(body, admin, db, connection_id=None):
         # Availability is not a credential or route edit. Keep existing transfers'
         # frozen configuration valid while new selections/dispatch check enabled.
         row.enabled = body.enabled
+        if row.kind in downloaders.DIRECT_KINDS:
+            # One endpoint serves search and download; keep the source row in
+            # step so a disabled sidecar also stops being searched.
+            from app.domain import chomikuj_connection
+
+            await chomikuj_connection.sync_source(db, row)
         db.add(AuditEvent(actor_id=admin.id, action="downloader.saved", entity_id=row.id))
         await db.commit()
         return view(row, await import_sources(db))
@@ -325,6 +331,10 @@ async def save(body, admin, db, connection_id=None):
     row.last_checked_at = None
     # Preserve active diagnostic leases and cooldowns across configuration edits.
     await db.flush()
+    if row.kind in downloaders.DIRECT_KINDS:
+        from app.domain import chomikuj_connection
+
+        await chomikuj_connection.sync_source(db, row)
     await prune_unused_sources(
         db,
         admin.id,

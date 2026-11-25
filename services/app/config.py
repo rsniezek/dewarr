@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     db_pool_size: int = 5
     hardcover_url: str = "https://api.hardcover.app"
     openlibrary_url: str = "https://openlibrary.org"
+    # LubimyCzytaj ("Polish Goodreads") ABS metadata provider. When set, the
+    # chomikuj source resolves Polish editions before searching (optional: the
+    # provider scrapes, so the lookup is cached and fail-open).
+    lubimyczytac_url: str = ""
+    lubimyczytac_token: SecretStr = SecretStr("")
     audible_region: str = "us"
     metadata_proxy_url: SecretStr | None = None
     custom_metadata_url: str | None = None
