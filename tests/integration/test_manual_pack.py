@@ -244,7 +244,7 @@ async def test_corrupt_saved_bytes_have_actionable_error_and_no_partial_writes(
         await accept(client, pack, preview),
     ):
         assert response.status_code == 502, response.text
-        assert response.json()["detail"] == "Stored torrent integrity could not be verified."
+        assert response.json()["detail"] == "Stored release integrity could not be verified."
     async with database() as db:
         assert await db.scalar(select(func.count()).select_from(AcquisitionSelection)) == 1
         assert not await db.scalar(select(Operation.id).where(Operation.kind == "series.requests"))
