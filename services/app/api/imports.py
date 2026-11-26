@@ -1,9 +1,13 @@
 import asyncio
+import mimetypes
+import os
+from contextlib import suppress
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import exists, select
 
@@ -21,15 +25,17 @@ from app.db.models import (
     Operation,
 )
 from app.domain.operations import transaction_lock
+from app.importing.browsing import open_download_file
 from app.importing.file_editions import attach_file_edition
 from app.importing.filesystem import relative_parts
-from app.importing.inspection import InspectionSnapshot
+from app.importing.inspection import DEMUXERS, InspectionSnapshot
 from app.importing.naming import (
     StrictModel,
 )
 from app.importing.planning import FreezeInput, FrozenPlanView, assert_admin, owned_inspection
 from app.importing.planning import freeze_plan as plan_import_command
 from app.importing.storage import import_sources
+from app.importing.workflow import source_matches
 from app.jobs.queue import enqueue
 
 router = APIRouter(prefix="/organization", tags=["organization"])
@@ -129,6 +135,76 @@ async def download_files(
             "Cannot browse this folder. Use an accessible folder inside "
             "the selected download root; symbolic links are not followed.",
         ) from error
+
+
+class _PinnedFileResponse(FileResponse):
+    """Serve an already-validated descriptor and close it when the response ends."""
+
+    def __init__(self, handle: int, **kwargs):
+        self.handle = handle
+        root = "/proc/self/fd" if os.path.exists("/proc/self/fd") else "/dev/fd"
+        try:
+            super().__init__(f"{root}/{handle}", **kwargs)
+        except BaseException:
+            with suppress(OSError):
+                os.close(handle)
+            raise
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with suppress(OSError):
+                os.close(self.handle)
+
+
+@router.get(
+    "/inspections/{inspection_id}/audio/{path:path}",
+    response_class=FileResponse,
+)
+async def inspection_audio(
+    inspection_id: UUID,
+    path: str,
+    admin: Admin,
+    db: Database,
+):
+    """Play one inspected audio file while reviewing a completed download.
+
+    Only files listed in the inspection can be served, only when they are
+    audio, and only from the same configured root the inspection read. The
+    descriptor is opened without following symlinks and pinned for the whole
+    response, so a path swap cannot redirect the reader.
+    """
+
+    row = await db.get(DownloadInspection, inspection_id)
+    if not row or not row.snapshot:
+        raise HTTPException(404, "Inspection not found")
+    files = {item["path"]: item for item in row.snapshot.get("files") or []}
+    item = files.get(path)
+    if not item:
+        raise HTTPException(404, "File is not part of this inspection")
+    extension = str(item.get("extension") or "").lower()
+    if item.get("medium") != "audio" or extension not in DEMUXERS:
+        raise HTTPException(415, "Only inspected audio files can be played")
+    roots = await import_sources(db)
+    root = roots.get(row.source_key)
+    if not root or not source_matches(row, roots):
+        raise HTTPException(409, "Download root changed; inspect this folder again")
+    if row.snapshot.get("source_kind") == "file":
+        relative = row.relative_path
+    else:
+        relative = f"{row.relative_path}/{path}"
+    try:
+        handle, info = await asyncio.to_thread(open_download_file, root, relative)
+    except (OSError, ValueError) as error:
+        raise HTTPException(404, "The inspected file is no longer readable") from error
+    media_type = mimetypes.guess_type(f"file.{extension}")[0] or "application/octet-stream"
+    return _PinnedFileResponse(
+        handle,
+        stat_result=info,
+        media_type=media_type,
+        headers={"cache-control": "private, no-store"},
+    )
 
 
 @router.post("/inspections", status_code=202, response_model=InspectionView)

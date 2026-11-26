@@ -13354,6 +13354,52 @@
         }
       }
     },
+    "/api/organization/inspections/{inspection_id}/audio/{path}": {
+      "get": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Inspection Audio",
+        "description": "Play one inspected audio file while reviewing a completed download.\n\nOnly files listed in the inspection can be served, only when they are\naudio, and only from the same configured root the inspection read. The\ndescriptor is opened without following symlinks and pinned for the whole\nresponse, so a path swap cannot redirect the reader.",
+        "operationId": "inspection_audio_api_organization_inspections__inspection_id__audio__path__get",
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Inspection Id"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/organization/inspections": {
       "post": {
         "tags": [

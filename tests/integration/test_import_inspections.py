@@ -20,7 +20,7 @@ from app.db.models import (
 )
 from app.importing import workflow
 from app.jobs.queue import enqueue, get_queue
-from tests.media_fixtures import epub
+from tests.media_fixtures import audio, epub
 
 pytestmark = pytest.mark.integration
 
@@ -268,3 +268,41 @@ async def test_superseded_inspection_attempt_cannot_overwrite_newer_result(
             )
             == 1
         )
+
+
+async def test_inspected_audio_is_playable_with_range_and_stays_scoped(
+    client, admin, database, mounted_download
+):
+    audio(mounted_download / "pack/01.mp3", title="Review copy")
+    queued = await submit(client, key="inspect-audio")
+    assert queued.status_code == 202, queued.text
+    await run_worker()
+    record = (await client.get(f"/api/organization/inspections/{queued.json()['id']}")).json()
+    assert record["state"] == "ready", record
+    files = {item["medium"]: item for item in record["snapshot"]["files"]}
+    track = files["audio"]
+    url = f"/api/organization/inspections/{record['id']}/audio/{track['path']}"
+
+    full = await client.get(url)
+    assert full.status_code == 200, full.text
+    assert full.headers["accept-ranges"] == "bytes"
+    assert full.headers["content-type"].startswith("audio/")
+    assert len(full.content) == track["identity"]["size"]
+
+    partial = await client.get(url, headers={"Range": "bytes=0-3"})
+    assert partial.status_code == 206
+    assert partial.headers["content-range"] == f"bytes 0-3/{track['identity']['size']}"
+    assert partial.content == full.content[:4]
+
+    missing = await client.get(f"/api/organization/inspections/{record['id']}/audio/other.mp3")
+    assert missing.status_code == 404
+    ebook = await client.get(
+        f"/api/organization/inspections/{record['id']}/audio/{files['ebook']['path']}"
+    )
+    assert ebook.status_code == 415
+
+    async with database() as db, db.begin():
+        (await db.get(User, UUID(admin["id"]))).role = "member"
+    assert (await client.get(url)).status_code == 403
+    async with database() as db, db.begin():
+        (await db.get(User, UUID(admin["id"]))).role = "admin"

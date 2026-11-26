@@ -14,6 +14,11 @@ import BookDialog from "./BookDialog";
 
 type Inspection = components["schemas"]["InspectionView"];
 
+function playbackUrl(inspectionId: string, path: string) {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  return `/api/organization/inspections/${inspectionId}/audio/${encoded}`;
+}
+
 export default function DownloadImportReview({
   inspection,
 }: {
@@ -214,6 +219,15 @@ export default function DownloadImportReview({
                       Track: {String(file.technical.tags.track)}
                     </p>
                   )}
+                {file.medium === "audio" && (
+                  <audio
+                    controls
+                    preload="none"
+                    src={playbackUrl(inspection.id, file.path)}
+                  >
+                    This browser cannot play the inspected audio.
+                  </audio>
+                )}
                 <small>
                   {file.medium ||
                   /\.(epub|pdf|cbz|m4b|m4a|mp3|flac|ogg|opus|aac|wav|wma)$/i.test(

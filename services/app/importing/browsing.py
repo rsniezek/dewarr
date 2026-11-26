@@ -5,7 +5,21 @@ import stat
 from contextlib import nullcontext
 from pathlib import Path
 
-from app.importing.filesystem import beneath, directory
+from app.importing.filesystem import InspectionError, beneath, directory
+
+
+def open_download_file(root: Path, path: str) -> tuple[int, os.stat_result]:
+    """Open one regular file under a configured root without following links.
+
+    The returned descriptor is a duplicate, so the caller owns it after the
+    safe directory walk ends. Callers must close it.
+    """
+    with directory(root) as root_fd:
+        with beneath(root_fd, path) as fd:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise InspectionError("Only regular files can be opened")
+            return os.dup(fd), info
 
 
 def browse_downloads(root: Path, path: str = "", *, limit: int = 500):

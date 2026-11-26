@@ -220,6 +220,12 @@
   gap: 24px;
   padding: 14px 0;
   border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.download-file-list audio {
+  flex-basis: 100%;
+  width: 100%;
+  max-width: 100%;
 }
 .download-file-list span {
   overflow-wrap: anywhere;

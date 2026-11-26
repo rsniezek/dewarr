@@ -4012,6 +4012,31 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/organization/inspections/{inspection_id}/audio/{path}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Inspection Audio
+     * @description Play one inspected audio file while reviewing a completed download.
+     *
+     *     Only files listed in the inspection can be served, only when they are
+     *     audio, and only from the same configured root the inspection read. The
+     *     descriptor is opened without following symlinks and pinned for the whole
+     *     response, so a path swap cannot redirect the reader.
+     */
+    get: operations["inspection_audio_api_organization_inspections__inspection_id__audio__path__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/organization/inspections": {
     parameters: {
       query?: never;
@@ -23641,6 +23666,36 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["DownloadBrowseView"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  inspection_audio_api_organization_inspections__inspection_id__audio__path__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        inspection_id: string;
+        path: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {
