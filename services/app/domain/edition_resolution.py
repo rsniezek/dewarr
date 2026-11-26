@@ -243,7 +243,10 @@ async def plan(
 
     for query, author in attempts:
         try:
-            found = await client.search(title=query, author=author, medium=medium)
+            # Identity, not format. A Polish translation of the work exists even
+            # when the LubimyCzytaj edition is print or ebook, and filtering by
+            # the release medium hid every Polish title for audiobook searches.
+            found = await client.search(title=query, author=author, medium=None)
         except AdapterError as error:
             failed = True
             warnings.append(f'LubimyCzytaj lookup for "{query}" failed: {error}')

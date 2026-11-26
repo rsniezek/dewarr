@@ -80,14 +80,20 @@ class FakeCatalog:
 
     def __init__(self, editions=None, fail=None):
         self.calls: list[tuple[str, str]] = []
+        self.mediums: list[str | None] = []
         self.editions = editions or []
         self.fail = fail
 
     async def search(self, *, title, author="", medium=None):
         self.calls.append((title, author))
+        self.mediums.append(medium)
         if self.fail:
             raise AdapterError(FailureKind.UNAVAILABLE, self.fail)
-        return self.editions
+        return (
+            self.editions
+            if medium is None
+            else [item for item in self.editions if item.medium == medium]
+        )
 
 
 async def test_plan_returns_polish_queries_and_resolution_evidence() -> None:
@@ -310,3 +316,14 @@ def test_resolution_confidence_controls_identity(confidence) -> None:
         chomikuj_release(resolution(confidence=confidence)), WORK, ReleasePreferences()
     )
     assert assessment.identity == ("corroborated" if confidence == "corroborated" else "possible")
+
+
+async def test_an_audiobook_search_still_resolves_the_print_translation() -> None:
+    # The Polish edition of an English audiobook is usually a print/ebook
+    # translation; filtering the catalog by the release medium found nothing.
+    catalog = FakeCatalog([edition(original_title="Kinslayer", medium="ebook")])
+
+    result = await plan(catalog, WORK, medium="audio")
+
+    assert [match["matched_by"] for match in result["matches"]] == ["original-title"]
+    assert set(catalog.mediums) == {None}
