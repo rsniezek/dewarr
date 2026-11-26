@@ -1,5 +1,7 @@
 """Direct (self-downloading) sources: identity, file pairing and completion."""
 
+import base64
+import hashlib
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -21,6 +23,8 @@ from app.domain.release_profiles import (
     chomikuj_title_authors,
     display_release,
 )
+from app.domain.source_artifacts import artifact_bytes
+from app.security import encrypt_secrets
 
 SHA = "ab" * 32
 
@@ -284,8 +288,6 @@ def test_manifest_descriptor_freezes_the_exact_sidecar_list():
         ("Wojna Lotosowa-02.Bratobójca/02.mp3", 2048),
     ]
     assert descriptor.torrent_bytes == 1050625
-    import hashlib
-
     assert descriptor.artifact_sha256 == hashlib.sha256(content).hexdigest()
     # The frozen release will carry exactly these names and byte-exact sizes.
     assert files == [
@@ -323,6 +325,27 @@ def test_manifest_descriptor_refuses_an_incomplete_list():
     assert error.value.kind == FailureKind.PARSER
     with pytest.raises(AdapterError):
         manifest_descriptor(release, {"exact": True, "name": "x", "files": []})
+
+
+def test_manifest_artifact_bytes_verify_the_frozen_file_list():
+    content = b'{"files": [{"path": "Book/01.mp3", "size_bytes": 10}]}'
+    row = SimpleNamespace(
+        encrypted_content=encrypt_secrets({"manifest": base64.b64encode(content).decode()}),
+        sha256=hashlib.sha256(content).hexdigest(),
+    )
+
+    assert artifact_bytes(row) == content
+
+
+def test_manifest_artifact_bytes_reject_a_changed_digest():
+    content = b'{"files": []}'
+    row = SimpleNamespace(
+        encrypted_content=encrypt_secrets({"manifest": base64.b64encode(content).decode()}),
+        sha256="0" * 64,
+    )
+
+    with pytest.raises(AdapterError, match="Stored release integrity"):
+        artifact_bytes(row)
 
 
 async def test_submit_asks_for_extraction():

@@ -248,7 +248,7 @@ async def test_artifact_integrity_check_rejects_changed_ciphertext_or_digest(
     async with database() as db:
         row = await db.get(SourceArtifact, UUID(data["id"]))
         row.sha256 = "0" * 64
-        with pytest.raises(Exception, match="Stored torrent integrity"):
+        with pytest.raises(Exception, match="Stored release integrity"):
             artifact_bytes(row)
 
 
