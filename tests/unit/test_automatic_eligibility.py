@@ -577,3 +577,68 @@ def test_a_direct_release_does_not_need_torrent_seeders() -> None:
     assert not any(
         "seeder" in reason for reason in eligibility(direct, WORK, RULE, ReleasePreferences())
     )
+
+
+def direct_release(**changes):
+    base = {
+        "source_id": "folder:18068925:905",
+        "raw_title": "Writer - Harbor",
+        "title": "Harbor",
+        "authors": ["Writer"],
+        "medium": "audio",
+        "language": "en",
+        "formats": ["mp3"],
+        "protocol": "direct",
+        "observed_at": datetime.now(UTC),
+        "files": [ChomikujFile(file_id="1", name="Harbor", size_bytes=12)],
+    }
+    base.update(changes)
+    return ChomikujRelease(**base)
+
+
+def direct_manifest(path="Writer - Harbor/Harbor"):
+    return TorrentDescriptor(
+        name="Writer - Harbor",
+        artifact_sha256="a" * 64,
+        private=True,
+        content_bytes=12,
+        torrent_bytes=100,
+        padding_bytes=0,
+        files=[{"index": 0, "path": path, "size_bytes": 12}],
+        parser="chomikuj-file-list",
+    )
+
+
+def test_a_direct_manifest_is_not_judged_by_torrent_extensions() -> None:
+    release = direct_release()
+
+    assert (
+        eligibility(
+            release,
+            WORK,
+            RULE,
+            ReleasePreferences(),
+            descriptor=direct_manifest(),
+            unattended=True,
+        )
+        == []
+    )
+
+
+def test_a_direct_archive_is_allowed_because_the_sidecar_extracts_it() -> None:
+    release = direct_release(
+        formats=["7z"],
+        files=[ChomikujFile(file_id="1", name="Harbor.7z", size_bytes=12)],
+    )
+
+    assert (
+        eligibility(
+            release,
+            WORK,
+            RULE,
+            ReleasePreferences(),
+            descriptor=direct_manifest("Writer - Harbor/Harbor.7z"),
+            unattended=True,
+        )
+        == []
+    )

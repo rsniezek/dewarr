@@ -149,6 +149,32 @@ def eligibility(
                 "This media format requires reviewed importing rather than automatic acquisition"
             )
         return list(dict.fromkeys(reasons))
+    if release.protocol == "direct":
+        # chomikuj's frozen list holds the sidecar's byte-exact paths. They are
+        # often extensionless, and archives are extracted next to them, so the
+        # torrent extension rules cannot classify this release. The listing's
+        # reported formats and medium are the source evidence; the importer
+        # validates the actual bytes and extracted members after transfer.
+        formats = {str(value).lower() for value in release.formats if value}
+        supported = EBOOKS if rule["medium"] == "ebook" else AUDIO
+        archives = {"7z", "rar", "zip", "tar", "tgz", "bz2", "gz", "xz"}
+        if formats and not formats & (supported | archives):
+            reasons.append("Reported formats are not supported by the automatic importer")
+        preferred = (
+            preferences.ebook_formats if rule["medium"] == "ebook" else preferences.audio_formats
+        )
+        if formats and not formats & (set(preferred) | archives):
+            reasons.append("No preferred media format is reported by the source")
+        if (
+            unattended
+            and formats
+            and not formats
+            <= (({"epub"} if rule["medium"] == "ebook" else {"m4b", "mp3"}) | archives)
+        ):
+            reasons.append(
+                "This media format requires reviewed importing rather than automatic acquisition"
+            )
+        return list(dict.fromkeys(reasons))
     if descriptor:
         formats = {PurePosixPath(f.path).suffix.lower().lstrip(".") for f in descriptor.files}
         if formats & set(preferences.blocked_formats):
