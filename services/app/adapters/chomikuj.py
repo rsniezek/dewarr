@@ -137,7 +137,9 @@ def result_formats(result: dict[str, Any], files: list[dict[str, Any]]) -> list[
 
     formats = {_format(item.get("name")) for item in files} - {""}
     reported = str(result.get("file_type") or "").strip().lower()
-    if reported:
+    # chomikujd falls back to the text after a dot in an extensionless name
+    # ("01. Dungeon Crawler Carl - Matt Dinniman"), which is not a format.
+    if re.fullmatch(r"[a-z0-9]{1,5}", reported):
         formats.add(reported)
     return sorted(formats)
 

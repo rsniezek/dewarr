@@ -563,3 +563,25 @@ def test_display_authors_from_the_release_name_are_labelled() -> None:
 
     assert shown.authors == ["Jay Kristoff"]
     assert shown.details["author_basis"] == "release_title"
+
+
+def test_a_free_text_file_type_is_not_a_format() -> None:
+    release = release_from_result(
+        {
+            "source_id": "folder:379426:931",
+            "title": "Dinniman Matt - cykl Dungeon Crawler Carl",
+            "folder_name": "Dinniman Matt - cykl Dungeon Crawler Carl",
+            "file_type": " dungeon crawler carl - matt dinniman",
+            "files": [
+                {
+                    "file_id": "1",
+                    "name": "01. Dungeon Crawler Carl - Matt Dinniman",
+                    "size_bytes": 10,
+                }
+            ],
+        },
+        observed_at="2026-11-26T00:00:00Z",
+    )
+
+    assert release.formats == []
+    assert release.medium is None
