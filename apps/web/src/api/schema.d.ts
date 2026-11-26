@@ -6952,6 +6952,87 @@ export interface components {
       /** Next Cursor */
       next_cursor?: number | null;
     };
+    /** ChomikujFile */
+    ChomikujFile: {
+      /** File Id */
+      file_id: string;
+      /** Name */
+      name: string;
+      /** Size Bytes */
+      size_bytes: number;
+    };
+    /**
+     * ChomikujRelease
+     * @description One chomikuj folder (or single file) as a source observation.
+     */
+    ChomikujRelease: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      source: "chomikuj";
+      /** Source Id */
+      source_id: string;
+      /** Indexer Id */
+      indexer_id?: string | null;
+      /** Raw Title */
+      raw_title: string;
+      /** Medium */
+      medium?: ("ebook" | "audio") | null;
+      /** Authors */
+      authors?: string[];
+      /** Narrators */
+      narrators?: string[];
+      /** Language */
+      language?: string | null;
+      /** Formats */
+      formats?: string[];
+      /** Size Bytes */
+      size_bytes?: number | null;
+      /** Seeders */
+      seeders?: number | null;
+      /** Description */
+      description?: string | null;
+      /** Coverage */
+      coverage?: components["schemas"]["CoverageClaim"][];
+      /**
+       * Protocol
+       * @default direct
+       * @constant
+       */
+      protocol: "direct";
+      /** Details */
+      details?: {
+        [key: string]: unknown;
+      };
+      /** Title */
+      title: string;
+      /**
+       * Observed At
+       * Format: date-time
+       */
+      observed_at: string;
+      /** Folder Id */
+      folder_id?: string | null;
+      /** Folder Name */
+      folder_name?: string | null;
+      /** Account Id */
+      account_id?: string | null;
+      /** Files */
+      files?: components["schemas"]["ChomikujFile"][];
+      /**
+       * Size Exact
+       * @default false
+       */
+      size_exact: boolean;
+      /**
+       * Acquisition Supported
+       * @default true
+       */
+      acquisition_supported: boolean;
+      /** Limitation */
+      limitation?: string | null;
+    };
     /** ClaimInput */
     ClaimInput: {
       /** Revision */
@@ -8308,7 +8389,13 @@ export interface components {
        * @default qbittorrent
        * @enum {string}
        */
-      kind: "qbittorrent" | "transmission" | "deluge" | "sabnzbd" | "nzbget";
+      kind:
+        | "qbittorrent"
+        | "transmission"
+        | "deluge"
+        | "sabnzbd"
+        | "nzbget"
+        | "chomikuj";
       /**
        * Name
        * @default qBittorrent
@@ -8370,7 +8457,8 @@ export interface components {
         | "deluge"
         | "sabnzbd"
         | "nzbget"
-        | "slskd";
+        | "slskd"
+        | "chomikuj";
       /** Name */
       name: string;
       /** Base Url */
@@ -12136,7 +12224,8 @@ export interface components {
         | components["schemas"]["MAMRelease"]
         | components["schemas"]["ProwlarrRelease"]
         | components["schemas"]["ABBRelease"]
-        | components["schemas"]["SlskdRelease"];
+        | components["schemas"]["SlskdRelease"]
+        | components["schemas"]["ChomikujRelease"];
       assessment: components["schemas"]["ReleaseAssessment"];
       /**
        * Expires At
@@ -14246,7 +14335,8 @@ export interface components {
         | components["schemas"]["MAMRelease"]
         | components["schemas"]["ProwlarrRelease"]
         | components["schemas"]["ABBRelease"]
-        | components["schemas"]["SlskdRelease"];
+        | components["schemas"]["SlskdRelease"]
+        | components["schemas"]["ChomikujRelease"];
       /**
        * Dispatch Available
        * @default false

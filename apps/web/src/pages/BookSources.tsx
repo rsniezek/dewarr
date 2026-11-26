@@ -792,13 +792,18 @@ function sourceKey(release: Search["items"][number]["release"]) {
 }
 
 function sourceName(release: Search["items"][number]["release"]) {
-  return release.source === "mam"
-    ? "MAM"
-    : release.source === "audiobookbay"
-      ? "AudiobookBay"
-      : release.source === "slskd"
-        ? "Soulseek"
-        : `${release.indexer_name || "Prowlarr"} (indexer ${release.indexer_id})`;
+  switch (release.source) {
+    case "mam":
+      return "MAM";
+    case "audiobookbay":
+      return "AudiobookBay";
+    case "slskd":
+      return "Soulseek";
+    case "chomikuj":
+      return "chomikuj.pl";
+    default:
+      return `${release.indexer_name || "Prowlarr"} (indexer ${release.indexer_id})`;
+  }
 }
 
 function compareKnown(

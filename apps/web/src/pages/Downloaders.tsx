@@ -87,6 +87,14 @@ const CLIENTS: Record<
     saved:
       "Username and password are stored privately. Leave both blank when control authentication is off, or to keep saved credentials. Changing the server address clears them.",
   },
+  chomikuj: {
+    name: "chomikuj.pl",
+    placeholder: "http://127.0.0.1:8210",
+    url: "Use the address of the chomikujd sidecar, usually http://127.0.0.1:8210. The sidecar holds the chomikuj.pl account and performs the downloads; Dewarr searches it, queues transfers and imports the files.",
+    category: "",
+    saved:
+      "The shared API token is optional for a loopback sidecar. Leave it blank to keep the saved token. Changing the address clears it.",
+  },
 };
 
 function draftKind(editing: string, selected?: Connection): DownloaderKind {
@@ -94,6 +102,7 @@ function draftKind(editing: string, selected?: Connection): DownloaderKind {
   if (editing === "transmission" || editing === "deluge") return editing;
   if (editing === "sab") return "sabnzbd";
   if (editing === "nzb") return "nzbget";
+  if (editing === "chomikuj") return "chomikuj";
   return "qbittorrent";
 }
 
@@ -162,6 +171,7 @@ export default function Downloaders({
               "deluge",
               "sabnzbd",
               "nzbget",
+              "chomikuj",
             ] as const
           ).map((kind) => (
             <button
@@ -176,6 +186,7 @@ export default function Downloaders({
                     nzbget: "nzb",
                     transmission: "transmission",
                     deluge: "deluge",
+                    chomikuj: "chomikuj",
                   }[kind],
                 )
               }
@@ -269,10 +280,12 @@ export default function Downloaders({
                     <dt>Version</dt>
                     <dd>{connection.version || "Not checked"}</dd>
                   </div>
-                  <div>
-                    <dt>Download category</dt>
-                    <dd>{connection.category || "Default (no category)"}</dd>
-                  </div>
+                  {connection.kind !== "chomikuj" && (
+                    <div>
+                      <dt>Download category</dt>
+                      <dd>{connection.category || "Default (no category)"}</dd>
+                    </div>
+                  )}
                 </dl>
                 <div className="downloader-folder">
                   <Folder size={18} aria-hidden="true" />
@@ -282,15 +295,19 @@ export default function Downloaders({
                       <code>{connection.save_path}</code>
                     ) : (
                       <p className="muted">
-                        {testing
-                          ? "Reading the folder from your download client…"
-                          : "A successful connection test will detect this folder."}
+                        {connection.kind === "chomikuj"
+                          ? "Set the folder where chomikujd saves transfers."
+                          : testing
+                            ? "Reading the folder from your download client…"
+                            : "A successful connection test will detect this folder."}
                       </p>
                     )}
                     <p className="muted">
-                      {connection.category
-                        ? `Folder for “${connection.category}”, managed in ${CLIENTS[connection.kind].name}.`
-                        : `Default folder, managed in ${CLIENTS[connection.kind].name}.`}
+                      {connection.kind === "chomikuj"
+                        ? "chomikujd writes transfers here and Dewarr imports from the same path."
+                        : connection.category
+                          ? `Folder for “${connection.category}”, managed in ${CLIENTS[connection.kind].name}.`
+                          : `Default folder, managed in ${CLIENTS[connection.kind].name}.`}
                     </p>
                     {localFolder && localFolder !== connection.save_path && (
                       <p className="downloader-local-folder">
@@ -364,7 +381,9 @@ export default function Downloaders({
                     description={
                       connection.kind === "slskd"
                         ? "Remove the Soulseek search and download connection and its saved credentials. Existing files and download history are kept."
-                        : "Remove this download client and its saved credentials and folder mappings. Files and transfers in the download client are kept."
+                        : connection.kind === "chomikuj"
+                          ? "Remove the chomikuj.pl search and download connection. The chomikujd sidecar keeps its account, settings and folder; files already imported stay."
+                          : "Remove this download client and its saved credentials and folder mappings. Files and transfers in the download client are kept."
                     }
                     onDelete={async () =>
                       result(
@@ -640,14 +659,19 @@ function ConnectionForm({
   saved: (connection: Connection) => void;
 }) {
   const urlId = useId();
+  const folderId = useId();
   const client = CLIENTS[kind];
-  const token = kind === "sabnzbd";
+  const direct = kind === "chomikuj";
+  const token = kind === "sabnzbd" || direct;
   const [url, setUrl] = useState(connection?.base_url || "");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [folder, setFolder] = useState(connection?.save_path || "");
+  const [browsing, setBrowsing] = useState(false);
   const [category, setCategory] = useState(connection?.category ?? "");
   const [enabled, setEnabled] = useState(connection?.enabled ?? true);
+  const savePath = folder.trim();
   const save = useMutation({
     mutationFn: async () => {
       const body = {
@@ -657,7 +681,14 @@ function ConnectionForm({
         username: token ? null : username || null,
         password: token ? null : password || null,
         api_key: token ? apiKey || null : null,
-        category,
+        // A direct sidecar writes where it is told and Dewarr reads the same
+        // path, so the folder and its identity mapping are part of the
+        // connection. Managed clients keep discovering their folder on test.
+        save_path: direct ? savePath : null,
+        mappings: direct
+          ? [{ download_root: savePath, worker_path: savePath }]
+          : null,
+        category: direct ? "" : category,
         enabled,
         expected_generation: connection?.generation || 0,
         expected_enabled: connection?.enabled ?? null,
@@ -673,7 +704,7 @@ function ConnectionForm({
     },
     onSuccess: saved,
   });
-  return (
+  const form = (
     <form
       className="panel editor"
       aria-label={`${client.name} connection settings`}
@@ -686,7 +717,9 @@ function ConnectionForm({
         {connection ? "Edit" : "Connect"} {client.name}
       </h2>
       <p className="muted">
-        Save to test access and detect the download folder automatically.
+        {direct
+          ? "Save to test the sidecar and register the download folder."
+          : "Save to test access and detect the download folder automatically."}
       </p>
       <Notice error={save.error} />
       <div style={{ display: "grid", gap: 6, maxWidth: "32rem" }}>
@@ -708,16 +741,47 @@ function ConnectionForm({
           maxLength={2000}
         />
       </div>
+      {direct && (
+        <div style={{ display: "grid", gap: 6, maxWidth: "32rem" }}>
+          <div className="setting-label">
+            <label htmlFor={folderId} style={{ width: "auto" }}>
+              Download folder
+            </label>
+            <SettingHelp label="chomikuj download folder">
+              The sidecar saves transfers here on this machine and Dewarr
+              imports from the same path, so no translation is needed. Choose a
+              folder outside your library and staging folders.
+            </SettingHelp>
+          </div>
+          <span className="downloader-path-input">
+            <input
+              id={folderId}
+              value={folder}
+              onChange={(event) => setFolder(event.target.value)}
+              placeholder="/media/audiobooks/downloads"
+              required
+              maxLength={2000}
+            />
+            <button
+              type="button"
+              aria-label="Browse download folder"
+              onClick={() => setBrowsing(true)}
+            >
+              <FolderOpen size={17} aria-hidden="true" />
+            </button>
+          </span>
+        </div>
+      )}
       {token ? (
         <label>
-          SABnzbd API key
+          {direct ? "Shared API token (optional)" : "SABnzbd API key"}
           <input
             type="password"
             value={apiKey}
             onChange={(event) => setApiKey(event.target.value)}
             placeholder={connection?.has_credentials ? "••••••••" : undefined}
             autoComplete="new-password"
-            required={!connection?.has_credentials}
+            required={!direct && !connection?.has_credentials}
             maxLength={1000}
           />
         </label>
@@ -750,16 +814,20 @@ function ConnectionForm({
           <SettingHelp label="connection setup">{client.saved}</SettingHelp>
         </div>
       )}
-      <label>
-        Download category
-        <input
-          value={category}
-          onChange={(event) => setCategory(event.target.value)}
-          pattern="[A-Za-z0-9_-]*"
-          maxLength={100}
-        />
-      </label>
-      <p className="muted">{client.category}</p>
+      {!direct && (
+        <>
+          <label>
+            Download category
+            <input
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              pattern="[A-Za-z0-9_-]*"
+              maxLength={100}
+            />
+          </label>
+          <p className="muted">{client.category}</p>
+        </>
+      )}
       <label className="check-label">
         <input
           type="checkbox"
@@ -785,6 +853,20 @@ function ConnectionForm({
         </button>
       </div>
     </form>
+  );
+  return (
+    <>
+      {form}
+      {browsing && (
+        <DownloadFolderPicker
+          close={() => setBrowsing(false)}
+          select={(path) => {
+            setFolder(path);
+            setBrowsing(false);
+          }}
+        />
+      )}
+    </>
   );
 }
 

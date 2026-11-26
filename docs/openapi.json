@@ -21692,6 +21692,238 @@
         ],
         "title": "ChoicePage"
       },
+      "ChomikujFile": {
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "title": "File Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Size Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file_id",
+          "name",
+          "size_bytes"
+        ],
+        "title": "ChomikujFile"
+      },
+      "ChomikujRelease": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "const": "chomikuj",
+            "title": "Source",
+            "default": "chomikuj"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "indexer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indexer Id"
+          },
+          "raw_title": {
+            "type": "string",
+            "title": "Raw Title"
+          },
+          "medium": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ebook",
+                  "audio"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Medium"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Authors"
+          },
+          "narrators": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Narrators"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "formats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Formats"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "seeders": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seeders"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "coverage": {
+            "items": {
+              "$ref": "#/components/schemas/CoverageClaim"
+            },
+            "type": "array",
+            "title": "Coverage"
+          },
+          "protocol": {
+            "type": "string",
+            "const": "direct",
+            "title": "Protocol",
+            "default": "direct"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observed At"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
+          "folder_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Name"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ChomikujFile"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "size_exact": {
+            "type": "boolean",
+            "title": "Size Exact",
+            "default": false
+          },
+          "acquisition_supported": {
+            "type": "boolean",
+            "title": "Acquisition Supported",
+            "default": true
+          },
+          "limitation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limitation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "raw_title",
+          "title",
+          "observed_at"
+        ],
+        "title": "ChomikujRelease",
+        "description": "One chomikuj folder (or single file) as a source observation."
+      },
       "ClaimInput": {
         "properties": {
           "revision": {
@@ -25311,7 +25543,8 @@
               "transmission",
               "deluge",
               "sabnzbd",
-              "nzbget"
+              "nzbget",
+              "chomikuj"
             ],
             "title": "Kind",
             "default": "qbittorrent"
@@ -25483,7 +25716,8 @@
               "deluge",
               "sabnzbd",
               "nzbget",
-              "slskd"
+              "slskd",
+              "chomikuj"
             ],
             "title": "Kind"
           },
@@ -35502,6 +35736,9 @@
               },
               {
                 "$ref": "#/components/schemas/SlskdRelease"
+              },
+              {
+                "$ref": "#/components/schemas/ChomikujRelease"
               }
             ],
             "title": "Release",
@@ -35509,6 +35746,7 @@
               "propertyName": "source",
               "mapping": {
                 "audiobookbay": "#/components/schemas/ABBRelease",
+                "chomikuj": "#/components/schemas/ChomikujRelease",
                 "mam": "#/components/schemas/MAMRelease",
                 "prowlarr": "#/components/schemas/ProwlarrRelease",
                 "slskd": "#/components/schemas/SlskdRelease"
@@ -40998,6 +41236,9 @@
               },
               {
                 "$ref": "#/components/schemas/SlskdRelease"
+              },
+              {
+                "$ref": "#/components/schemas/ChomikujRelease"
               }
             ],
             "title": "Release",
@@ -41005,6 +41246,7 @@
               "propertyName": "source",
               "mapping": {
                 "audiobookbay": "#/components/schemas/ABBRelease",
+                "chomikuj": "#/components/schemas/ChomikujRelease",
                 "mam": "#/components/schemas/MAMRelease",
                 "prowlarr": "#/components/schemas/ProwlarrRelease",
                 "slskd": "#/components/schemas/SlskdRelease"
