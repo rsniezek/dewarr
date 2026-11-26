@@ -120,6 +120,9 @@ def editions_from_payload(
     if "error" in payload and not payload.get("matches"):
         raise AdapterError(FailureKind.PARSER, "LubimyCzytaj returned an error instead of matches.")
     editions: list[LubimyCzytacEdition] = []
+    # "all" is the search's "no preference" sentinel; treating it as a medium
+    # name filtered every parsed edition out and looked like "no Polish book".
+    wanted = medium if medium in {"audio", "ebook"} else None
     for item in payload.get("matches") or []:
         if not isinstance(item, dict):
             continue
@@ -127,7 +130,7 @@ def editions_from_payload(
         if not title:
             continue
         parsed_medium = _medium(item.get("type"))
-        if medium and parsed_medium and parsed_medium != medium:
+        if wanted and parsed_medium and parsed_medium != wanted:
             continue
         series, series_index = _series(item.get("series"))
         similarity = item.get("similarity")

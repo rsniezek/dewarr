@@ -136,7 +136,7 @@ export default function SourceReleaseDetails({
         )}
         {!!item.assessment.explanation.length && (
           <div className="release-explanation">
-            <h3>Why this result is considered a match</h3>
+            <h3>Match evidence</h3>
             <ul>
               {item.assessment.explanation.map((message) => (
                 <li key={message}>{message}</li>

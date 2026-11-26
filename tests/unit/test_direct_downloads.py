@@ -429,3 +429,44 @@ def test_manifest_descriptor_keeps_duplicate_file_names_apart():
     ]
     assert [item["name"] for item in files] == ["Bratobójca", "Bratobójca-1"]
     assert descriptor.torrent_bytes == 30
+
+
+def test_an_archive_folder_with_an_audio_title_is_an_audiobook() -> None:
+    release = release_from_result(
+        {
+            "source_id": "folder:2558815:10",
+            "title": "cesarstwo świtu - wampire cesarstwo tom 3 audiobook",
+            "folder_name": "cesarstwo świtu - wampire cesarstwo tom 3 audiobook",
+            "file_type": "7z",
+            "size_exact": False,
+            "files": [
+                {
+                    "file_id": "10749365418",
+                    "name": "Kristoff Jay - 03 Cesarstwo świtu (czyta Albert Osik) 67 kbps",
+                    "size_bytes": 942636,
+                }
+            ],
+        },
+        observed_at="2026-11-26T00:00:00Z",
+    )
+
+    # Listing type only says "7z"; the medium comes from the folder/file names
+    # and is recorded as such, because the download gate needs a medium.
+    assert release.formats == ["7z"]
+    assert release.medium == "audio"
+    assert release.details["medium_basis"] == "release_title"
+
+
+def test_file_extensions_still_decide_the_medium_without_a_guess() -> None:
+    release = release_from_result(
+        {
+            "source_id": "folder:1:2",
+            "title": "Wojna Lotosowa-02.Bratobójca",
+            "folder_name": "Wojna Lotosowa-02.Bratobójca",
+            "files": [{"file_id": "1", "name": "Bratobójca.epub", "size_bytes": 10}],
+        },
+        observed_at="2026-11-26T00:00:00Z",
+    )
+
+    assert release.medium == "ebook"
+    assert "medium_basis" not in release.details

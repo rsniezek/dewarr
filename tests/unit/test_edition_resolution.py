@@ -201,6 +201,7 @@ def resolution(**overrides) -> dict:
 def test_a_polish_title_without_resolution_is_unmatched() -> None:
     assessment = assess_release(chomikuj_release(), WORK, ReleasePreferences())
     assert assessment.identity == "unmatched"
+    assert any("does not corroborate" in line for line in assessment.explanation)
 
 
 def test_a_corroborated_edition_is_accepted_and_explained() -> None:
@@ -327,3 +328,18 @@ async def test_an_audiobook_search_still_resolves_the_print_translation() -> Non
 
     assert [match["matched_by"] for match in result["matches"]] == ["original-title"]
     assert set(catalog.mediums) == {None}
+
+
+def test_an_inferred_medium_is_explained_as_release_name_evidence() -> None:
+    release = release_from_result(
+        {
+            "source_id": "folder:2558815:10",
+            "title": "Cesarstwo świtu - audiobook",
+            "folder_name": "Cesarstwo świtu - audiobook",
+            "file_type": "7z",
+            "files": [{"file_id": "1", "name": "Czytaja Albert Osik 67 kbps", "size_bytes": 10}],
+        },
+        observed_at=datetime.now(UTC),
+    )
+    assessment = assess_release(release, WORK, ReleasePreferences())
+    assert any("Medium reported in the release name" in line for line in assessment.explanation)

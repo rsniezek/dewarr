@@ -594,6 +594,12 @@ def assess_release(release, work, preferences, medium="all"):
             + str(resolution.get("title") or "Polish edition")
             + ")"
         )
+    if identity == "possible":
+        explanation.append(
+            "Only part of the release name corroborates this work; confirm the edition"
+        )
+    elif identity == "unmatched":
+        explanation.append("The release name does not corroborate this work")
     if parsed_authors:
         explanation.append("Author parsed from the release name and matched to the catalog")
     if release.details.get("format_basis") == "release_title":
@@ -604,6 +610,8 @@ def assess_release(release, work, preferences, medium="all"):
         explanation.append("Language reported in the release name")
     if release.details.get("language_basis") == "edition_resolution":
         explanation.append("Language taken from the resolved Polish edition")
+    if release.details.get("medium_basis") == "release_title":
+        explanation.append("Medium reported in the release name; files still need inspection")
     if same_edition:
         explanation.append("The source's ISBN or ASIN matches an edition of this book")
     if dramatized:

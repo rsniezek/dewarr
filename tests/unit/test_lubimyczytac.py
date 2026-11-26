@@ -63,6 +63,15 @@ def test_medium_filter_keeps_only_the_requested_format() -> None:
     ]
 
 
+def test_the_all_sentinel_never_filters_editions_out() -> None:
+    # The source search passes medium="all"; treating it as a medium name made
+    # every parsed edition disappear.
+    assert [item.title for item in editions_from_payload(PROVIDER_PAYLOAD, medium="all")] == [
+        "Bratobójca",
+        "Głosząca kres",
+    ]
+
+
 def test_original_title_is_read_when_the_provider_exposes_it() -> None:
     payload = {
         "matches": [
