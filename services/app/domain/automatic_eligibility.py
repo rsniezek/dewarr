@@ -85,6 +85,10 @@ def eligibility(
         unknown_allowed = False
     elif release.protocol == "nzb":
         unknown_allowed = False
+    elif release.protocol == "direct":
+        # A direct source (chomikuj) transfers its own frozen file list; there
+        # is no swarm and no seeder count to require.
+        unknown_allowed = False
     else:
         unknown_allowed = (
             release.seeders is None

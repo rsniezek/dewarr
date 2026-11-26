@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.adapters.chomikuj import ChomikujFile, ChomikujRelease
 from app.adapters.mam import MAMRelease
 from app.adapters.torrent_descriptor import TorrentDescriptor
 from app.domain.automatic_eligibility import eligibility
@@ -556,3 +557,23 @@ def test_language_requirement_uses_catalog_boundary_not_a_title_word(postfix, al
         unattended=True,
     )
     assert (not reasons) is allowed, reasons
+
+
+def test_a_direct_release_does_not_need_torrent_seeders() -> None:
+    direct = ChomikujRelease(
+        source_id="folder:1513311:963",
+        raw_title="Harbor",
+        title="Harbor",
+        authors=["Writer"],
+        medium="audio",
+        language="en",
+        formats=["m4b"],
+        seeders=None,
+        protocol="direct",
+        observed_at=datetime.now(UTC),
+        files=[ChomikujFile(file_id="1", name="Harbor.m4b", size_bytes=10)],
+    )
+
+    assert not any(
+        "seeder" in reason for reason in eligibility(direct, WORK, RULE, ReleasePreferences())
+    )
