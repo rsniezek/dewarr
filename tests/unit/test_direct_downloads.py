@@ -5,7 +5,13 @@ from uuid import uuid4
 
 import pytest
 
-from app.adapters.chomikuj import ChomikujClient, ChomikujState
+from app.adapters.chomikuj import (
+    ChomikujClient,
+    ChomikujExtraction,
+    ChomikujState,
+    manifest_descriptor,
+    release_from_result,
+)
 from app.adapters.contracts import AdapterError, DownloadFile, FailureKind
 from app.domain.automatic_selection import wanted_protocol
 from app.domain.download_attempts import direct_files, direct_release, identities, transfer_stage
@@ -232,3 +238,167 @@ async def test_manifest_refuses_a_kb_rounded_or_unresolved_list():
     assert error.value.kind == FailureKind.PARSER
     assert "exact file sizes" in str(error.value)
     assert "1 file(s)" in str(error.value)
+
+
+def chomikuj_release():
+    return release_from_result(
+        {
+            "source_id": "folder:12196866:1783",
+            "title": "Wojna Lotosowa-02.Bratobójca",
+            "folder_name": "Wojna Lotosowa-02.Bratobójca",
+            "account_id": "12196866",
+            "folder_id": "1783",
+            "size_exact": False,
+            "files": [
+                {"file_id": "9001", "name": "01.mp3", "size_bytes": 1},
+                {"file_id": "9002", "name": "02.mp3", "size_bytes": 1},
+            ],
+        },
+        observed_at="2026-11-26T00:00:00Z",
+    )
+
+
+def test_manifest_descriptor_freezes_the_exact_sidecar_list():
+    release = chomikuj_release()
+    manifest = {
+        "exact": True,
+        "name": "Wojna Lotosowa-02.Bratobójca",
+        "files": [
+            {"file_id": "9001", "name": "01.mp3", "size_bytes": 1048577, "size_exact": True},
+            {"file_id": "9002", "name": "02.mp3", "size_bytes": 2048, "size_exact": True},
+        ],
+    }
+
+    descriptor, content = manifest_descriptor(release, manifest)
+
+    assert descriptor.parser == "chomikuj-file-list"
+    assert descriptor.name == "Wojna Lotosowa-02.Bratobójca"
+    assert [(item.path, item.size_bytes) for item in descriptor.files] == [
+        ("Wojna Lotosowa-02.Bratobójca/01.mp3", 1048577),
+        ("Wojna Lotosowa-02.Bratobójca/02.mp3", 2048),
+    ]
+    assert descriptor.torrent_bytes == 1050625
+    import hashlib
+
+    assert descriptor.artifact_sha256 == hashlib.sha256(content).hexdigest()
+
+
+def test_manifest_descriptor_mirrors_the_sidecar_sanitization():
+    release = chomikuj_release()
+    manifest = {
+        "exact": True,
+        "name": "Wojna Lotosowa/02.Bratobójca",
+        "files": [
+            {"file_id": "9001", "name": "bad/name.mp3", "size_bytes": 10, "size_exact": True}
+        ],
+    }
+
+    descriptor, _content = manifest_descriptor(release, manifest)
+
+    # chomikujd strips control characters, replaces separators in a component
+    # and keeps only the basename of a file; the frozen paths must be the ones
+    # it will actually write.
+    assert descriptor.name == "Wojna Lotosowa/02.Bratobójca"
+    assert descriptor.files[0].path == "Wojna Lotosowa/02.Bratobójca/name.mp3"
+
+
+def test_manifest_descriptor_refuses_an_incomplete_list():
+    release = chomikuj_release()
+    with pytest.raises(AdapterError) as error:
+        manifest_descriptor(
+            release,
+            {"exact": True, "name": "x", "files": [{"name": "01.mp3", "size_bytes": 1}]},
+        )
+    assert error.value.kind == FailureKind.PARSER
+    with pytest.raises(AdapterError):
+        manifest_descriptor(release, {"exact": True, "name": "x", "files": []})
+
+
+async def test_submit_asks_for_extraction():
+    async with ChomikujClient("http://127.0.0.1:8210") as client:
+        sent = {}
+
+        async def fake_request(method, path, *, json=None, params=None, operation=None):
+            sent.update({"method": method, "path": path, "json": json})
+            return {}
+
+        client.request = fake_request
+        await client.submit(
+            transfer_id="attempt-1",
+            source_id="folder:1:2",
+            files=[],
+            destination="/downloads",
+            folder_name="Book",
+            extract=True,
+        )
+
+    assert sent["path"] == "/transfers"
+    assert sent["json"]["extract"] is True
+
+
+def test_client_state_reports_extracted_members():
+    client = ChomikujClient("http://127.0.0.1:8210")
+    parsed = client._state(
+        {
+            "transfer_id": "attempt-1",
+            "state": "complete",
+            "completed": True,
+            "save_path": "/downloads/Book",
+            "total_bytes": 30,
+            "bytes_downloaded": 30,
+            "files": [
+                {"relative_path": "Book/Book.zip", "size_bytes": 30, "complete": True},
+            ],
+            "extraction": {
+                "state": "ok",
+                "archive": "Book/Book.zip",
+                "files": 2,
+                "bytes": 6,
+                "error": None,
+                "members": [
+                    {"path": "Book/01.mp3", "size_bytes": 3},
+                    {"path": "Book/02.mp3", "size_bytes": 3},
+                ],
+            },
+        }
+    )
+    assert isinstance(parsed.extraction, ChomikujExtraction)
+    assert parsed.extraction.state == "ok"
+    assert [item.path for item in parsed.extraction.members] == [
+        "Book/01.mp3",
+        "Book/02.mp3",
+    ]
+
+
+def test_transfer_stage_holds_when_extraction_failed_but_keeps_the_archive_visible():
+    current = selection()
+    done = state(
+        state="complete",
+        completed=True,
+        reported_complete=True,
+        total_bytes=30,
+        extraction=ChomikujExtraction(
+            state="failed", archive="Book.7z", error="no extractor installed"
+        ),
+    )
+    assert transfer_stage(current, done) == (
+        "held",
+        "Download complete but the archive could not be unpacked: "
+        "no extractor installed. The archive was kept.",
+    )
+
+
+def test_transfer_stage_reports_the_unpacked_count():
+    current = selection()
+    done = state(
+        state="complete",
+        completed=True,
+        reported_complete=True,
+        total_bytes=30,
+        extraction=ChomikujExtraction(state="ok", archive="Book.7z", files=12, members=[]),
+    )
+    assert transfer_stage(current, done) == (
+        "complete",
+        "Download complete; 12 file(s) unpacked from the archive; "
+        "file inspection and library confirmation are still required",
+    )

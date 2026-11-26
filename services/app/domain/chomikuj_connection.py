@@ -15,21 +15,25 @@ pretending the translated title is the English one.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 from uuid import uuid4
 
 from fastapi import HTTPException
+from sqlalchemy import select
 
 from app.adapters.chomikuj import ChomikujClient, ChomikujRelease, releases_from_results
 from app.adapters.contracts import AdapterError, FailureKind
 from app.adapters.lubimyczytac import LubimyCzytacClient
 from app.config import get_settings
-from app.db.models import SourceConnection
+from app.db.models import AuditEvent, SourceArtifact, SourceConnection
 from app.db.session import session_factory
 from app.domain import edition_resolution
+from app.domain.operations import transaction_lock
 from app.domain.source_network import check_actor
-from app.security import decrypt_secrets
+from app.security import decrypt_secrets, encrypt_secrets
 
 KEY = "chomikuj"
 SEARCH_LEASE_SECONDS = 240
@@ -209,3 +213,64 @@ async def search(user_id, argument, *, expected_generation):
         queries=_queries(argument, plan),
         warnings=list(plan.get("warnings") or []),
     )
+
+
+async def persist_manifest(user_id, release, generation):
+    """Freeze a byte-exact chomikuj file list as a source artifact.
+
+    The search only knows KB-rounded sizes, so the file list a transfer will be
+    compared against is resolved through the sidecar's ``/manifest`` here, once,
+    before anything is selected. Serializing the list gives the artifact its
+    identity, like a torrent's infohash.
+    """
+
+    from app.adapters.chomikuj import manifest_descriptor
+
+    async with session_factory()() as db:
+        await check_actor(db, user_id)
+        source = await db.get(SourceConnection, KEY)
+        if not source or not source.enabled or source.generation != generation:
+            raise HTTPException(409, "chomikuj.pl settings changed. Search again.")
+        endpoint = source.base_url
+        token = decrypt_secrets(source.encrypted_secrets).get("token", "")
+        await db.rollback()
+
+    async with ChomikujClient(endpoint, token) as client:
+        manifest = await client.manifest(
+            source_id=release.source_id,
+            files=[{"file_id": item.file_id, "name": item.name} for item in release.files],
+        )
+    descriptor, content = manifest_descriptor(release, manifest)
+    digest = hashlib.sha256(content).hexdigest()
+
+    async with session_factory()() as db, db.begin():
+        await transaction_lock(db, f"source:{KEY}")
+        await check_actor(db, user_id)
+        source = await db.get(SourceConnection, KEY, populate_existing=True)
+        if not source or not source.enabled or source.generation != generation:
+            raise HTTPException(409, "chomikuj.pl settings changed. Search again.")
+        existing = await db.scalar(
+            select(SourceArtifact).where(
+                SourceArtifact.owner_id == user_id,
+                SourceArtifact.source_key == KEY,
+                SourceArtifact.source_id == release.source_id,
+                SourceArtifact.source_generation == generation,
+                SourceArtifact.sha256 == digest,
+            )
+        )
+        if existing:
+            return existing.id
+        row = SourceArtifact(
+            owner_id=user_id,
+            source_key=KEY,
+            source_id=release.source_id,
+            source_generation=generation,
+            sha256=digest,
+            descriptor=descriptor.model_dump(mode="json"),
+            encrypted_content=encrypt_secrets({"manifest": base64.b64encode(content).decode()}),
+            release_snapshot=release.model_dump(mode="json"),
+        )
+        db.add(row)
+        await db.flush()
+        db.add(AuditEvent(actor_id=user_id, action="source.artifact.inspected", entity_id=row.id))
+        return row.id

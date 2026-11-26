@@ -317,7 +317,7 @@ def inspect_file(fd, path, deadline):
             result.update(medium="ebook", metadata=data["metadata"])
         else:
             result["reason"] = (
-                "Archive extraction is not enabled"
+                "Archive file; unpack it to inspect its contents, or review it as extra"
                 if extension in ARCHIVES
                 else "No supported content inspector for this file; review as media or extra"
             )

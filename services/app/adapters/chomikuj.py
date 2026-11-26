@@ -17,13 +17,15 @@ different title to dewarr, so a release that belongs to an English work carries
 """
 
 import asyncio
+import hashlib
+import json
 import os
 import re
 from datetime import datetime
 from typing import Any, Literal
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.adapters.contracts import (
     AdapterError,
@@ -33,13 +35,33 @@ from app.adapters.contracts import (
     FailureKind,
     Release,
 )
+from app.adapters.torrent_descriptor import TorrentDescriptor, TorrentFile
 
 TIMEOUT = 15
 STATUS = {"queued", "transferring", "finalizing", "complete", "failed", "paused"}
 
 
+class ChomikujExtractedFile(BaseModel):
+    path: str = Field(min_length=1)
+    size_bytes: int = Field(ge=0)
+
+
+class ChomikujExtraction(BaseModel):
+    """What the sidecar unpacked next to the download (archives are kept)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    state: str
+    archive: str | None = None
+    files: int = 0
+    bytes: int = 0
+    error: str | None = None
+    members: list[ChomikujExtractedFile] = Field(default_factory=list)
+
+
 class ChomikujState(DownloadState):
     reported_complete: bool = False
+    extraction: ChomikujExtraction | None = None
     progress: float | None = Field(default=None, ge=0, le=1)
     total_bytes: int | None = Field(default=None, ge=0)
     bytes_downloaded: int | None = Field(default=None, ge=0)
@@ -222,6 +244,87 @@ def releases_from_results(
     ]
 
 
+_UNSAFE_NAME = re.compile(r"[\x00-\x1f\x7f]")
+_MAX_COMPONENT = 180
+
+
+def _safe_component(value: Any, fallback: str) -> str:
+    """Mirror chomikujd's transfer sanitization.
+
+    The descriptor must name the path the sidecar actually writes, or the
+    completion check would reject a correct transfer.
+    """
+
+    text = _UNSAFE_NAME.sub("", str(value or "")).strip()
+    text = text.replace("/", "_").replace("\\", "_")
+    if text in ("", ".", ".."):
+        return fallback
+    return text[:_MAX_COMPONENT]
+
+
+def safe_folder_name(value: Any) -> str:
+    text = str(value or "").replace("\\", "/")
+    parts = [_safe_component(part, "") for part in text.split("/") if part.strip() not in ("", ".")]
+    parts = [part for part in parts if part]
+    return "/".join(parts) if parts else "download"
+
+
+def safe_file_name(value: Any, file_id: str) -> str:
+    base = str(value or "").replace("\\", "/").rsplit("/", 1)[-1]
+    return _safe_component(base, f"file-{file_id}")
+
+
+def manifest_descriptor(
+    release: ChomikujRelease, manifest: dict[str, Any]
+) -> tuple[TorrentDescriptor, bytes]:
+    """Freeze a byte-exact chomikuj file list without pretending it is a torrent.
+
+    ``/manifest`` resolved every Content-Length, and the names are sanitized the
+    way chomikujd writes them, so the frozen list can be compared exactly with
+    the completed transfer.
+    """
+
+    folder = safe_folder_name(manifest.get("name") or release.folder_name or release.title)
+    paths: list[TorrentFile] = []
+    for entry in manifest.get("files") or []:
+        file_id = str(entry.get("file_id") or "")
+        size = int(entry.get("size_bytes") or 0)
+        name = safe_file_name(entry.get("name"), file_id or str(len(paths)))
+        if not file_id or size <= 0:
+            raise AdapterError(FailureKind.PARSER, "chomikujd manifest is incomplete")
+        paths.append(
+            TorrentFile(
+                index=len(paths),
+                path=f"{folder}/{name}"[:2048],
+                size_bytes=size,
+            )
+        )
+    if not paths:
+        raise AdapterError(FailureKind.PARSER, "chomikujd manifest returned no files")
+    content = json.dumps(
+        {
+            "source_id": release.source_id,
+            "name": folder,
+            "files": [item.model_dump() for item in paths],
+        },
+        sort_keys=True,
+    ).encode()
+    total = sum(item.size_bytes for item in paths)
+    return (
+        TorrentDescriptor(
+            name=folder[:255],
+            artifact_sha256=hashlib.sha256(content).hexdigest(),
+            private=False,
+            content_bytes=max(total, 1),
+            torrent_bytes=max(total, 1),
+            padding_bytes=0,
+            files=paths,
+            parser="chomikuj-file-list",
+        ),
+        content,
+    )
+
+
 def _safe(value, limit=300):
     text = str(value or "")
     return text[:limit]
@@ -304,13 +407,18 @@ class ChomikujClient:
             "chomikujd writes to the folder configured for each transfer",
         )
 
-    async def submit(self, *, transfer_id, source_id, files, destination, folder_name):
+    async def submit(
+        self, *, transfer_id, source_id, files, destination, folder_name, extract=False
+    ):
         payload = {
             "transfer_id": transfer_id,
             "source_id": source_id,
             "files": [file.model_dump() for file in files],
             "destination": destination,
             "folder_name": folder_name,
+            # The sidecar keeps the archives and reports the unpacked members
+            # separately, so the frozen file list still verifies exactly.
+            "extract": bool(extract),
         }
         await self.request("POST", "/transfers", json=payload, operation="submit")
         return transfer_id
@@ -363,6 +471,11 @@ class ChomikujClient:
             bytes_downloaded=body.get("bytes_downloaded"),
             speed_bytes_per_sec=body.get("speed_bytes_per_sec"),
             eta_seconds=body.get("eta_seconds"),
+            extraction=(
+                ChomikujExtraction.model_validate(body["extraction"])
+                if isinstance(body.get("extraction"), dict)
+                else None
+            ),
         )
 
     async def manifest(self, *, source_id=None, files=None):

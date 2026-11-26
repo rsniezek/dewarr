@@ -78,7 +78,7 @@ def test_invalid_epub_and_unsupported_archive_are_held_independently(tmp_path):
     bad = {file["path"]: file for file in result["files"] if file["state"] == "held"}
     assert len(bad) == 3
     assert "missing or empty" in bad["incomplete.epub"]["reason"]
-    assert "extraction" in bad["collection.zip"]["reason"]
+    assert "unpack" in bad["collection.zip"]["reason"]
 
 
 def test_epub_entity_and_duplicate_metadata_are_not_read(tmp_path):

@@ -514,6 +514,14 @@ def transfer_stage(selection, state):
     if selection is not None and direct_release(selection):
         if getattr(state, "failed", False) or state.state == "failed":
             return "held", "The direct transfer failed; review it in the source"
+        extraction = getattr(state, "extraction", None)
+        if extraction is not None and extraction.state == "failed":
+            if state.completed or getattr(state, "reported_complete", False):
+                return (
+                    "held",
+                    "Download complete but the archive could not be unpacked: "
+                    f"{extraction.error or 'unknown error'}. The archive was kept.",
+                )
         if not state.completed and not getattr(state, "reported_complete", False):
             return "downloading", "Transferring from the direct source"
         expected = {
@@ -525,6 +533,12 @@ def transfer_stage(selection, state):
             or state.total_bytes != selection.frozen["descriptor"]["torrent_bytes"]
         ):
             return "held", "Completed files differ from the saved file list; review the transfer"
+        if extraction is not None and extraction.state == "ok":
+            return (
+                "complete",
+                f"Download complete; {extraction.files} file(s) unpacked from the "
+                "archive; file inspection and library confirmation are still required",
+            )
         return (
             "complete",
             "Download complete; file inspection and library confirmation are still required",
@@ -864,6 +878,10 @@ async def observe_direct(
                 files=files,
                 destination=frozen["downloader"]["save_path"],
                 folder_name=frozen["descriptor"]["name"],
+                # Polish uploads are often a RAR/7z (sometimes extensionless).
+                # The sidecar keeps the archive and reports the unpacked
+                # members, so the frozen file list still compares exactly.
+                extract=True,
             )
         try:
             state = await client.status(str(identifier))

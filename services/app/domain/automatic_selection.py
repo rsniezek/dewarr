@@ -554,6 +554,14 @@ async def resolve_candidate(
         release = release_value(row)
         identifier = await persist_file_list(owner_id, release, row.source_generation)
         return identifier, release
+    if row.source_key == "chomikuj":
+        # The search sizes are KB-rounded; resolve the byte-exact list through
+        # the sidecar before the transfer is frozen.
+        from app.domain.chomikuj_connection import persist_manifest
+
+        release = release_value(row)
+        identifier = await persist_manifest(owner_id, release, row.source_generation)
+        return identifier, release
     if row.source_key == "audiobookbay":
         from app.domain.audiobookbay_network import resolve_abb
 
