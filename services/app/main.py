@@ -232,7 +232,10 @@ def create_app() -> FastAPI:
     async def frontend(path: str):
         if path.startswith("api/") or not (dist / "index.html").is_file():
             return JSONResponse({"detail": "Not found"}, 404)
-        return FileResponse(dist / "index.html")
+        # The shell names content-hashed bundles. A cached copy keeps looking
+        # for files a deploy has removed and renders a blank page until a hard
+        # reload, so always revalidate it (the ETag still answers 304).
+        return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 
