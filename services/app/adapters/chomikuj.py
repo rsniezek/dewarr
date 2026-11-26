@@ -23,6 +23,7 @@ import os
 import re
 from datetime import datetime
 from typing import Any, Literal
+from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -241,6 +242,12 @@ def release_from_result(
         "files": [item.model_dump() for item in files],
         "size_exact": bool(result.get("size_exact")),
     }
+    account_name = str(result.get("account_name") or "").strip()
+    if account_name:
+        # The uploader's page is the reliable public entry point: a folder can
+        # sit anywhere in that tree, while the search only knows its leaf name.
+        details["account_name"] = account_name
+        details["web_url"] = f"https://chomikuj.pl/{quote(account_name, safe='')}"
     medium = result_medium([item.model_dump() for item in files], formats)
     if medium is None:
         inferred = medium_from_names(

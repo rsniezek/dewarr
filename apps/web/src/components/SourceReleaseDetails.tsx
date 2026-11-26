@@ -73,6 +73,14 @@ export default function SourceReleaseDetails({
   const mam = release.source === "mam" ? release : null;
   const chomikuj = release.source === "chomikuj" ? release : null;
   const chomikujFiles = chomikuj?.files ?? [];
+  const chomikujWebUrl =
+    typeof chomikuj?.details?.web_url === "string"
+      ? chomikuj.details.web_url
+      : "";
+  const chomikujUploader =
+    typeof chomikuj?.details?.account_name === "string"
+      ? chomikuj.details.account_name
+      : "";
   // "Media info" is MAM metadata; chomikuj folders have no such block, and an
   // always-empty tab made the dialog look broken. Show the file list instead.
   const tabs = ["Description", ...(mam ? ["Media info"] : []), "Details"];
@@ -183,6 +191,11 @@ export default function SourceReleaseDetails({
               rel="noreferrer"
             >
               View on MAM <ExternalLink size={14} />
+            </a>
+          )}
+          {chomikuj && chomikujWebUrl && (
+            <a href={chomikujWebUrl} target="_blank" rel="noreferrer">
+              Open uploader on chomikuj.pl <ExternalLink size={14} />
             </a>
           )}
         </div>
@@ -318,6 +331,8 @@ export default function SourceReleaseDetails({
                   ...(chomikuj
                     ? {
                         Folder: chomikuj.folder_name || "Not supplied",
+                        Uploader: chomikujUploader || "Not supplied",
+                        "Source ID": chomikuj.source_id,
                         Files: chomikujFiles.length
                           ? `${chomikujFiles.length.toLocaleString()} listed`
                           : "None listed",

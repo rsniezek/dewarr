@@ -585,3 +585,26 @@ def test_a_free_text_file_type_is_not_a_format() -> None:
 
     assert release.formats == []
     assert release.medium is None
+
+
+def test_a_chomikuj_release_links_back_to_its_uploader() -> None:
+    release = release_from_result(
+        {
+            "source_id": "folder:18068925:905",
+            "title": "Dinniman Matt - Dungeon Crawler Carl -1-",
+            "folder_name": "Dinniman Matt - Dungeon Crawler Carl -1-",
+            "account_id": "18068925",
+            "account_name": "subsiskill",
+            "files": [
+                {
+                    "file_id": "1",
+                    "name": "Matt Dinniman - Dungeon Crawler Carl",
+                    "size_bytes": 10,
+                }
+            ],
+        },
+        observed_at="2026-11-26T00:00:00Z",
+    )
+
+    assert release.details["account_name"] == "subsiskill"
+    assert release.details["web_url"] == "https://chomikuj.pl/subsiskill"
