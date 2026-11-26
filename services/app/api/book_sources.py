@@ -24,8 +24,7 @@ from app.domain.release_profiles import (
     ReleaseAssessment,
     assess_release,
     catalog_language_release,
-    chomikuj_title_authors,
-    indexer_title_authors,
+    display_release,
     ranking_key,
 )
 from app.domain.request_constraints import constrained_preferences
@@ -145,22 +144,7 @@ async def view(db, user, operation_id):
         release = catalog_language_release(release, work)
         assessment = assess_release(release, work, preferences, payload["medium"])
         if not changed:
-            # Display parsed credits without rewriting the saved source evidence.
-            # Acquisition continues to assess the original name and source facts.
-            # chomikuj names carry no structured fields, so a leading uploader
-            # credit is shown but never used to identify a translated work.
-            authors = (
-                chomikuj_title_authors(release, work)
-                if release.source == "chomikuj"
-                else indexer_title_authors(release, work)
-            )
-            if authors:
-                release = release.model_copy(
-                    update={
-                        "authors": authors,
-                        "details": {**release.details, "author_basis": "release_title"},
-                    }
-                )
+            release = display_release(release, work)
         connection = connections.get(row.source_key)
         ranked.append(
             RankedReleaseView(

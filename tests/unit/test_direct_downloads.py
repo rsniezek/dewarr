@@ -19,6 +19,7 @@ from app.domain.release_profiles import (
     ReleasePreferences,
     assess_release,
     chomikuj_title_authors,
+    display_release,
 )
 
 SHA = "ab" * 32
@@ -525,3 +526,40 @@ def test_a_trailing_chomikuj_credit_is_recognised() -> None:
     )
 
     assert chomikuj_title_authors(release, WORK) == ["Jay Kristoff"]
+
+
+def test_display_authors_from_a_corroborated_edition_are_labelled() -> None:
+    base = chomikuj_release()
+    release = base.model_copy(
+        update={
+            "details": {
+                **base.details,
+                "edition_resolution": {
+                    "authors": ["Jay Kristoff"],
+                    "confidence": "corroborated",
+                },
+            }
+        }
+    )
+
+    shown = display_release(release, WORK)
+
+    assert shown.authors == ["Jay Kristoff"]
+    assert shown.details["author_basis"] == "edition_resolution"
+    assert release.authors == []
+
+
+def test_display_authors_from_the_release_name_are_labelled() -> None:
+    release = release_from_result(
+        {
+            "source_id": "folder:1:2",
+            "title": "Kristoff Jay - Cesarstwo świtu",
+            "files": [{"file_id": "1", "name": "Cesarstwo świtu", "size_bytes": 10}],
+        },
+        observed_at="2026-11-26T00:00:00Z",
+    )
+
+    shown = display_release(release, WORK)
+
+    assert shown.authors == ["Jay Kristoff"]
+    assert shown.details["author_basis"] == "release_title"

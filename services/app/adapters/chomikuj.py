@@ -165,31 +165,47 @@ def _resolution_for(
     series+volume has to appear in the folder or file names; nothing is guessed.
     """
 
+    from app.domain.catalog_titles import parse_title_labels
     from app.domain.edition_resolution import title_key
+    from app.domain.series_identity import position_key
 
-    haystack = " ".join(
-        [title_key(result.get("title")), title_key(result.get("folder_name"))]
-        + [title_key(item.get("name")) for item in result.get("files") or []]
-    )
+    names = [
+        result.get("title"),
+        result.get("folder_name"),
+        *(item.get("name") for item in result.get("files") or []),
+    ]
+    haystack = " ".join(title_key(value) for value in names)
     if not haystack.strip():
         return None
     tokens = haystack.split()
+    # A name may spell out a volume ("..., Book 3"). When it does, that volume
+    # has to be the resolved edition's volume: "Dungeon Crawler Carl" is both a
+    # series and its first book, so a bare title match used to attach book 1's
+    # Polish edition to a folder holding book 3.
+    explicit_positions = {
+        position_key(labels.sequence)
+        for value in names
+        if (labels := parse_title_labels(str(value or ""))).sequence
+    } - {None}
 
     def volume_token(value: str, index: str) -> bool:
         cleaned = value.strip(".-_()[]")
         return bool(cleaned) and cleaned.lstrip("0") == index
 
     for resolution in resolutions:
+        value_index = position_key(str(resolution.get("series_index") or "").strip())
+        if value_index is not None and explicit_positions - {value_index}:
+            continue
         title = title_key(resolution.get("title"))
         if title and len(title) >= 4 and title in haystack:
             return resolution
         series = title_key(resolution.get("series"))
-        value_index = str(resolution.get("series_index") or "").strip()
+        index = str(resolution.get("series_index") or "").strip()
         if (
             series
-            and value_index
+            and index
             and series in haystack
-            and any(volume_token(token, value_index) for token in tokens)
+            and any(volume_token(token, index) for token in tokens)
         ):
             return resolution
     return None

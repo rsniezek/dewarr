@@ -79,6 +79,12 @@ export default function SourceReleaseDetails({
   const activeTab = tabs.includes(tab) ? tab : tabs[0];
   const edition =
     release.source === "chomikuj" ? editionResolution(release.details) : null;
+  const authorBasis =
+    release.details?.author_basis === "release_title"
+      ? "from release name"
+      : release.details?.author_basis === "edition_resolution"
+        ? "from the resolved Polish edition"
+        : "";
   return (
     <BookDialog
       title="Release details"
@@ -100,10 +106,7 @@ export default function SourceReleaseDetails({
         <h2>{release.title}</h2>
         <p className="muted">
           {release.authors?.join(", ") || "Author not supplied"}
-          {release.authors?.length &&
-          release.details?.author_basis === "release_title"
-            ? " · from release name"
-            : ""}
+          {release.authors?.length && authorBasis ? ` · ${authorBasis}` : ""}
         </p>
         {edition && (
           <p className="muted release-edition">

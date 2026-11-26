@@ -304,6 +304,36 @@ def test_a_series_and_zero_padded_volume_attach_the_resolution() -> None:
     assert "edition_resolution" not in wrong_volume.details
 
 
+def test_an_explicit_other_volume_blocks_a_same_title_edition() -> None:
+    # "Dungeon Crawler Carl" names both the series and its first book, so a bare
+    # title match attached book 1's Polish edition to a folder holding book 3.
+    result = {
+        "source_id": "folder:1513311:963",
+        "title": "Dungeon Crawler Carl",
+        "folder_name": "Dungeon Crawler Carl",
+        "files": [
+            {
+                "file_id": "1",
+                "name": "The Dungeon Anarchist's Cookbook Dungeon Crawler Carl, Book 3",
+                "size_bytes": 10,
+            }
+        ],
+    }
+    release = release_from_result(
+        result,
+        resolutions=[
+            resolution(
+                title="Dungeon Crawler Carl",
+                series="Dungeon Crawler Carl",
+                series_index="1",
+            )
+        ],
+        observed_at=datetime.now(UTC),
+    )
+
+    assert "edition_resolution" not in release.details
+
+
 def test_the_chomikuj_release_type_is_registered() -> None:
     assert RELEASE_TYPES["chomikuj"] is ChomikujRelease
     assert SOURCE_NAMES["chomikuj"] == "chomikuj.pl"

@@ -525,6 +525,42 @@ def chomikuj_title_authors(release, work):
     return [author for author in work["authors"] if author in matched]
 
 
+def display_release(release, work):
+    """A copy carrying display-only credits for the release dialog.
+
+    Nothing here may feed ``assess_release``: an uploader-written name or a
+    resolved edition's author list is useful context, but acquisition still
+    judges the saved source facts on their own.
+    """
+    authors = (
+        chomikuj_title_authors(release, work)
+        if release.source == "chomikuj"
+        else indexer_title_authors(release, work)
+    )
+    basis = "release_title" if authors else None
+    resolution = (release.details or {}).get("edition_resolution")
+    if (
+        not authors
+        and release.source == "chomikuj"
+        and isinstance(resolution, dict)
+        and resolution.get("confidence") == "corroborated"
+    ):
+        # The catalog supplied the authors when the release itself did not
+        # name them; the dialog states that basis explicitly.
+        authors = [
+            str(author).strip() for author in resolution.get("authors") or [] if str(author).strip()
+        ]
+        basis = "edition_resolution"
+    if not authors:
+        return release
+    return release.model_copy(
+        update={
+            "authors": authors,
+            "details": {**release.details, "author_basis": basis},
+        }
+    )
+
+
 def catalog_language_release(release, work):
     """Infer postfix language only beyond the matched catalog title/credit pair.
 
