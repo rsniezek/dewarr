@@ -314,3 +314,66 @@ def test_epub_content_can_reference_parent_inside_archive(tmp_path, href):
 def test_epub_internal_paths_cannot_escape_archive(href):
     with pytest.raises(InspectionError):
         inspection.epub_resource_path("OEBPS/book.opf", href)
+
+
+@pytest.mark.parametrize(
+    ("header", "extension"),
+    [
+        (b"ID3\x04\x00\x00", "mp3"),
+        (b"\xff\xfb\x90\x64", "mp3"),
+        (b"\xff\xf1\x50\x80", "aac"),
+        (b"\x00\x00\x00\x18ftypM4B ", "m4b"),
+        (b"fLaC\x00\x00\x00\x22", "flac"),
+        (b"OggS\x00\x02\x00\x00", "ogg"),
+        (b"RIFF\x00\x00\x00\x00WAVEfmt ", "wav"),
+        (b"\xff\xd8\xff\xe0", "jpg"),
+        (b"\x89PNG\r\n\x1a\n", "png"),
+        (b"not media bytes", ""),
+    ],
+)
+def test_extensionless_files_are_classified_by_magic_bytes(tmp_path, header, extension):
+    path = tmp_path / "upload"
+    path.write_bytes(header)
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        assert inspection.sniff_extension(fd) == extension
+    finally:
+        os.close(fd)
+
+
+def test_an_extensionless_mp3_is_probed_as_audio(tmp_path):
+    root = tmp_path.resolve()
+    audio(root / "pack/First Harbor.mp3", title="First Harbor")
+    (root / "pack/First Harbor.mp3").rename(root / "pack/First Harbor")
+
+    snapshot = inspect_download(root, "pack")
+
+    assert len(snapshot["files"]) == 1
+    file = snapshot["files"][0]
+    assert file["path"] == "First Harbor"
+    assert file["extension"] == "mp3"
+    assert file["state"] == "inspected"
+    assert file["medium"] == "audio"
+    assert snapshot["groups"][0]["medium"] == "audio"
+
+
+def test_an_extensionless_file_is_probed_with_the_sniffed_extension(tmp_path, monkeypatch):
+    path = tmp_path / "First Harbor"
+    path.write_bytes(b"ID3\x04\x00\x00" + b"\x00" * 64)
+    seen = {}
+
+    def fake_probe(fd, extension, deadline):
+        seen["extension"] = extension
+        return {"tags": {}, "duration": 0}
+
+    monkeypatch.setattr(inspection, "probe_audio", fake_probe)
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        result = inspection.inspect_file(fd, "First Harbor", time.monotonic() + 10)
+    finally:
+        os.close(fd)
+
+    assert seen["extension"] == "mp3"
+    assert result["extension"] == "mp3"
+    assert result["state"] == "inspected"
+    assert result["medium"] == "audio"

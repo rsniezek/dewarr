@@ -86,6 +86,45 @@ DEMUXERS = {
 ARCHIVES = {"zip", "rar", "7z", "tar", "gz"}
 DISC = re.compile(r"^(?:cd|disc|disk)\s*(\d+)$", re.I)
 PART = re.compile(r"^part\s*(\d+)$", re.I)
+
+
+def sniff_extension(fd) -> str:
+    """Identify common media by magic bytes when the upload has no suffix.
+
+    chomikuj names are frequently extensionless ("Matt Dinniman - Dungeon
+    Crawler Carl"), and the sidecar reports the type separately from the name.
+    Inspection must not hand every such file to "review as media or extra".
+    """
+    try:
+        header = os.pread(fd, 64, 0)
+    except OSError:
+        return ""
+    if len(header) >= 2 and header[0] == 0xFF and (header[1] & 0xF6) == 0xF0:
+        return "aac"
+    if header.startswith(b"ID3") or (
+        len(header) >= 2
+        and header[0] == 0xFF
+        and (header[1] & 0xE0) == 0xE0
+        and ((header[1] >> 1) & 0x03) != 0
+    ):
+        return "mp3"
+    if len(header) >= 8 and header[4:8] == b"ftyp":
+        return "m4b"
+    if header.startswith(b"fLaC"):
+        return "flac"
+    if header.startswith(b"OggS"):
+        return "ogg"
+    if header.startswith(b"RIFF") and header[8:12] == b"WAVE":
+        return "wav"
+    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        return "webp"
+    if header.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    return ""
+
+
 TAG_NAMES = (
     "title,album,artist,album_artist,composer,narrator,track,disc,date,year,"
     "language,isbn,isbn10,isbn13,isbn_10,isbn_13,asin,abridged,series,series-part"
@@ -295,6 +334,8 @@ def epub_resource_path(package_path, href):
 
 def inspect_file(fd, path, deadline):
     extension = PurePosixPath(path).suffix.lower().lstrip(".")
+    if not extension:
+        extension = sniff_extension(fd)
     result = {"path": path, "extension": extension, "state": "held", "medium": None}
     try:
         if extension in DEMUXERS:
