@@ -297,6 +297,48 @@
   background: #62471644;
   border-color: #dfbb7533;
 }
+.release-tag.edition {
+  color: #9fc6ff;
+  background: #2b4a7a55;
+  border-color: #9fc6ff33;
+}
+.release-edition {
+  margin: 4px 0 0;
+}
+.release-explanation {
+  margin: 14px 0 0;
+}
+.release-explanation h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.release-explanation ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.source-edition-plan {
+  margin: 8px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.source-edition-plan h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.source-edition-plan ul {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+.source-edition-plan code {
+  margin-right: 4px;
+}
+.source-edition-plan p {
+  margin: 4px 0 0;
+}
 .release-info-button {
   padding: 7px;
   border: 0;

@@ -7,9 +7,16 @@ import type { components } from "../api/schema";
 import SourceReleaseDownload from "./SourceReleaseDownload";
 import { transferSize } from "../pages/DownloadConstraints";
 import BookDialog from "./BookDialog";
+import {
+  editionLabel,
+  editionResolution,
+  matchBasisLabel,
+} from "../sourceEvidence";
 
 type Item = components["schemas"]["BookSearchView"]["items"][number];
 export function ReleaseTags({ release }: { release: Item["release"] }) {
+  const edition =
+    release.source === "chomikuj" ? editionResolution(release.details) : null;
   return (
     <span className="release-tags">
       {release.source === "mam" &&
@@ -18,6 +25,14 @@ export function ReleaseTags({ release }: { release: Item["release"] }) {
         )}
       {release.source === "mam" && release.vip && (
         <span className="release-tag vip">VIP</span>
+      )}
+      {edition && (
+        <span
+          className="release-tag edition"
+          title={`Polish edition ${editionLabel(edition)}`}
+        >
+          PL edition
+        </span>
       )}
     </span>
   );
@@ -57,6 +72,8 @@ export default function SourceReleaseDetails({
   });
   const release = detail.data || original;
   const mam = release.source === "mam" ? release : null;
+  const edition =
+    release.source === "chomikuj" ? editionResolution(release.details) : null;
   return (
     <BookDialog
       title="Release details"
@@ -66,8 +83,12 @@ export default function SourceReleaseDetails({
       <article className="release-detail">
         <div className="release-detail-title">
           <span className="eyebrow">
-            {release.source === "mam" ? "MAM" : release.source} · Rank{" "}
-            {rank + 1}
+            {release.source === "mam"
+              ? "MAM"
+              : release.source === "chomikuj"
+                ? "CHOMIKUJ.PL"
+                : release.source}{" "}
+            · Rank {rank + 1}
           </span>
           <ReleaseTags release={release} />
         </div>
@@ -75,6 +96,15 @@ export default function SourceReleaseDetails({
         <p className="muted">
           {release.authors?.join(", ") || "Author not supplied"}
         </p>
+        {edition && (
+          <p className="muted release-edition">
+            Polish edition {editionLabel(edition)}
+            {edition.matched_by
+              ? ` · matched by ${matchBasisLabel(edition.matched_by)}`
+              : ""}
+            {edition.confidence ? ` · ${edition.confidence}` : ""}
+          </p>
+        )}
         <dl className="release-decision-facts">
           <div>
             <dt>Format</dt>
@@ -103,6 +133,16 @@ export default function SourceReleaseDetails({
         </dl>
         {!!item.assessment.blocked.length && (
           <p className="notice error">{item.assessment.blocked.join(" · ")}</p>
+        )}
+        {!!item.assessment.explanation.length && (
+          <div className="release-explanation">
+            <h3>Why this result is considered a match</h3>
+            <ul>
+              {item.assessment.explanation.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          </div>
         )}
         <div className="release-detail-actions">
           {canAcquire && (
@@ -218,6 +258,26 @@ export default function SourceReleaseDetails({
                   Seeds: release.seeders?.toLocaleString() ?? "Unknown",
                   Narrators: release.narrators?.join(", ") || "Not supplied",
                   Language: release.language || "Not supplied",
+                  ...(edition
+                    ? {
+                        "Polish title": edition.title || "Not supplied",
+                        "Original title":
+                          edition.original_title || "Not supplied",
+                        "Matched by": edition.matched_by
+                          ? matchBasisLabel(edition.matched_by)
+                          : "Not supplied",
+                        Resolution: edition.confidence || "Not supplied",
+                        ...(edition.series
+                          ? {
+                              Series: `${edition.series}${
+                                edition.series_index
+                                  ? ` · ${edition.series_index}`
+                                  : ""
+                              }`,
+                            }
+                          : {}),
+                      }
+                    : {}),
                   ...(mam
                     ? {
                         Leechers: mam.leechers?.toLocaleString() ?? "Unknown",

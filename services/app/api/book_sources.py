@@ -43,6 +43,11 @@ class SearchSourceView(BaseModel):
     has_more: bool = False
     observed_at: datetime | None = None
     query: str | None = None
+    # Evidence of what the worker actually asked the source. Most sources ask
+    # one query; chomikuj also asks the Polish edition variants it resolved.
+    queries: list[str] = Field(default_factory=list)
+    # Reasons a source could not do its full job, shown next to its results.
+    warnings: list[str] = Field(default_factory=list)
 
 
 class SearchQueryEvidence(BaseModel):
@@ -208,7 +213,13 @@ async def view(db, user, operation_id):
         stale_identity=changed,
         profile=profile,
         sources=[
-            SearchSourceView(key=k, **{**v, **({"query": None} if changed else {})})
+            SearchSourceView(
+                key=k,
+                **{
+                    **v,
+                    **({"query": None, "queries": [], "warnings": []} if changed else {}),
+                },
+            )
             for k, v in payload["sources"].items()
         ],
         items=ranked,

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from typing import NamedTuple
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -36,6 +37,15 @@ SEARCH_LEASE_SECONDS = 240
 # forever: a timeout degrades to the English query.
 PLAN_TIMEOUT_SECONDS = 45
 MAX_QUERY_VARIANTS = 4
+
+
+class SearchOutcome(NamedTuple):
+    """What the search did, for the caller's progress and evidence columns."""
+
+    releases: list[ChomikujRelease]
+    generation: int
+    queries: list[str]
+    warnings: list[str]
 
 
 async def sync_source(db, downloader):
@@ -73,7 +83,14 @@ async def _edition_plan(work, medium):
 
     settings = get_settings()
     if not settings.lubimyczytac_url:
-        return {"matches": [], "queries": [], "warnings": []}
+        return {
+            "matches": [],
+            "queries": [],
+            "warnings": [
+                "Polish edition lookup is not configured (BOOK_LUBIMYCZYTAC_URL); "
+                "searching the English title only"
+            ],
+        }
 
     async def load():
         async with LubimyCzytacClient(
@@ -161,8 +178,12 @@ async def search(user_id, argument, *, expected_generation):
 
     failure = None
     releases = None
+    plan = {"matches": [], "queries": [], "warnings": []}
     try:
-        releases = await collect(endpoint=endpoint, token=shared_secret, argument=argument)
+        plan = await _edition_plan(_work(argument), argument.get("medium") or "all")
+        releases = await collect(
+            endpoint=endpoint, token=shared_secret, argument=argument, plan=plan
+        )
     except AdapterError as error:
         failure = error
 
@@ -182,4 +203,9 @@ async def search(user_id, argument, *, expected_generation):
         raise HTTPException(409, "chomikuj.pl settings changed during this search")
     if failure:
         raise failure
-    return releases, generation
+    return SearchOutcome(
+        releases=releases,
+        generation=generation,
+        queries=_queries(argument, plan),
+        warnings=list(plan.get("warnings") or []),
+    )

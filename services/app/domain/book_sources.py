@@ -565,7 +565,7 @@ async def run(identifier, source):
                     {"state": "running", "message": "Searching chomikuj.pl"},
                 ):
                     return
-                releases, generation = await chomikuj_connection.search(
+                outcome = await chomikuj_connection.search(
                     owner_id,
                     {
                         "q": payload["query"],
@@ -588,9 +588,13 @@ async def run(identifier, source):
                         "message": "Results received",
                         "has_more": False,
                         "observed_at": datetime.now(UTC).isoformat(),
+                        # Evidence for the UI: what was searched, and what the
+                        # Polish-edition lookup could not do.
+                        "queries": outcome.queries,
+                        "warnings": outcome.warnings,
                     },
-                    [(release, None) for release in releases],
-                    generation,
+                    [(release, None) for release in outcome.releases],
+                    outcome.generation,
                 ):
                     return
             except AdapterError as error:

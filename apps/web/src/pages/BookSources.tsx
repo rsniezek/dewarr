@@ -448,6 +448,31 @@ function Results({
             {source.name}: {source.message}
           </p>
         ))}
+      {data.sources.map((source) =>
+        source.key === "chomikuj" &&
+        (source.queries?.length || source.warnings?.length) ? (
+          <div className="source-edition-plan" key={source.key}>
+            <h3>{source.name} queries</h3>
+            {!!source.queries?.length && (
+              <ul>
+                {source.queries.map((query, index) => (
+                  <li key={`${query}:${index}`}>
+                    <code>{query}</code>{" "}
+                    <span className="muted">
+                      {index === 0 ? "catalog title" : "Polish edition lookup"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {source.warnings?.map((warning) => (
+              <p className="muted" key={warning}>
+                {warning}
+              </p>
+            ))}
+          </div>
+        ) : null,
+      )}
       {!!data.sources.length && (
         <details className="source-coverage" open={data.items.length === 0}>
           <summary>

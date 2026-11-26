@@ -13536,6 +13536,10 @@ export interface components {
       observed_at?: string | null;
       /** Query */
       query?: string | null;
+      /** Queries */
+      queries?: string[];
+      /** Warnings */
+      warnings?: string[];
     };
     /** SeenInput */
     SeenInput: {

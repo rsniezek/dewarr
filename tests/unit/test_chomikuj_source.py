@@ -182,7 +182,10 @@ async def test_the_edition_lookup_is_skipped_without_a_provider(monkeypatch):
     plan = await chomikuj_connection._edition_plan(
         {"title": "Kinslayer", "authors": ["Jay Kristoff"]}, "ebook"
     )
-    assert plan == {"matches": [], "queries": [], "warnings": []}
+    assert plan["matches"] == []
+    assert plan["queries"] == []
+    # Silent degradation was the problem: say that no Polish lookup ran.
+    assert plan["warnings"] and "not configured" in plan["warnings"][0]
 
 
 async def test_the_edition_lookup_fails_open_when_the_provider_errors(monkeypatch):
