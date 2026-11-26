@@ -299,9 +299,7 @@ async def prepare(db, user, body, key, *, automatic_evidence=None, recovery_sele
     if artifact.source_key != "slskd" and not usenet:
         if release.protocol == "direct":
             if route.kind not in DIRECT_KINDS:
-                raise HTTPException(
-                    422, "Choose a direct download connection for direct releases"
-                )
+                raise HTTPException(422, "Choose a direct download connection for direct releases")
         elif route.kind not in TORRENT_KINDS:
             raise HTTPException(422, "Choose a torrent connection for torrent releases")
     if artifact.source_key == "slskd":

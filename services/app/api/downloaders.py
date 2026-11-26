@@ -35,9 +35,9 @@ router = APIRouter(prefix="/downloaders", tags=["downloaders"])
 
 class DownloaderInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal[
-        "qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "chomikuj"
-    ] = "qbittorrent"
+    kind: Literal["qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "chomikuj"] = (
+        "qbittorrent"
+    )
     name: str = Field(default="qBittorrent", min_length=1, max_length=120)
     base_url: str = Field(max_length=2000)
     username: SecretStr | None = Field(default=None, min_length=1, max_length=300)
@@ -89,9 +89,7 @@ class DownloaderMappingView(DownloadMapping):
 
 class DownloaderView(BaseModel):
     id: UUID
-    kind: Literal[
-        "qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "slskd", "chomikuj"
-    ]
+    kind: Literal["qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "slskd", "chomikuj"]
     name: str
     base_url: str
     enabled: bool
