@@ -276,28 +276,47 @@ def safe_file_name(value: Any, file_id: str) -> str:
 
 def manifest_descriptor(
     release: ChomikujRelease, manifest: dict[str, Any]
-) -> tuple[TorrentDescriptor, bytes]:
+) -> tuple[TorrentDescriptor, bytes, list[dict[str, Any]]]:
     """Freeze a byte-exact chomikuj file list without pretending it is a torrent.
 
     ``/manifest`` resolved every Content-Length, and the names are sanitized the
     way chomikujd writes them, so the frozen list can be compared exactly with
-    the completed transfer.
+    the completed transfer. The returned details are the same names and sizes,
+    ready to replace the KB-rounded search list.
     """
 
     folder = safe_folder_name(manifest.get("name") or release.folder_name or release.title)
     paths: list[TorrentFile] = []
+    details: list[dict[str, Any]] = []
+    seen: dict[str, int] = {}
     for entry in manifest.get("files") or []:
         file_id = str(entry.get("file_id") or "")
         size = int(entry.get("size_bytes") or 0)
         name = safe_file_name(entry.get("name"), file_id or str(len(paths)))
         if not file_id or size <= 0:
             raise AdapterError(FailureKind.PARSER, "chomikujd manifest is incomplete")
+        # One folder can list the same file name twice; writing both would make
+        # one overwrite the other. Keep both under a stable suffix, and send
+        # that name to the transfer so the sidecar writes what is frozen.
+        count = seen.get(name, 0)
+        seen[name] = count + 1
+        if count:
+            stem, dot, suffix = name.rpartition(".")
+            name = f"{stem}-{count}.{suffix}" if dot else f"{name}-{count}"
         paths.append(
             TorrentFile(
                 index=len(paths),
                 path=f"{folder}/{name}"[:2048],
                 size_bytes=size,
             )
+        )
+        details.append(
+            {
+                "file_id": file_id,
+                "name": name,
+                "size_bytes": size,
+                "size_exact": True,
+            }
         )
     if not paths:
         raise AdapterError(FailureKind.PARSER, "chomikujd manifest returned no files")
@@ -322,6 +341,7 @@ def manifest_descriptor(
             parser="chomikuj-file-list",
         ),
         content,
+        details,
     )
 
 

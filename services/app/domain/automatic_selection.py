@@ -560,8 +560,10 @@ async def resolve_candidate(
         from app.domain.chomikuj_connection import persist_manifest
 
         release = release_value(row)
-        identifier = await persist_manifest(owner_id, release, row.source_generation)
-        return identifier, release
+        identifier, frozen_release = await persist_manifest(
+            owner_id, release, row.source_generation
+        )
+        return identifier, frozen_release
     if row.source_key == "audiobookbay":
         from app.domain.audiobookbay_network import resolve_abb
 

@@ -24,9 +24,15 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.adapters.chomikuj import ChomikujClient, ChomikujRelease, releases_from_results
+from app.adapters.chomikuj import (
+    ChomikujClient,
+    ChomikujFile,
+    ChomikujRelease,
+    releases_from_results,
+)
 from app.adapters.contracts import AdapterError, FailureKind
 from app.adapters.lubimyczytac import LubimyCzytacClient
+from app.adapters.source_releases import release_value
 from app.config import get_settings
 from app.db.models import AuditEvent, SourceArtifact, SourceConnection
 from app.db.session import session_factory
@@ -240,8 +246,26 @@ async def persist_manifest(user_id, release, generation):
             source_id=release.source_id,
             files=[{"file_id": item.file_id, "name": item.name} for item in release.files],
         )
-    descriptor, content = manifest_descriptor(release, manifest)
+    descriptor, content, files = manifest_descriptor(release, manifest)
     digest = hashlib.sha256(content).hexdigest()
+    # The frozen release carries the byte-exact list the descriptor uses, so
+    # the selection, the transfer request and the completion check agree.
+    updated = release.model_copy(
+        update={
+            "files": [
+                ChomikujFile(
+                    file_id=str(item["file_id"]),
+                    name=str(item["name"]),
+                    size_bytes=int(item["size_bytes"]),
+                )
+                for item in files
+            ],
+            "size_exact": True,
+            "size_bytes": descriptor.torrent_bytes,
+            "limitation": None,
+            "details": {**release.details, "files": files, "size_exact": True},
+        }
+    )
 
     async with session_factory()() as db, db.begin():
         await transaction_lock(db, f"source:{KEY}")
@@ -259,7 +283,7 @@ async def persist_manifest(user_id, release, generation):
             )
         )
         if existing:
-            return existing.id
+            return existing.id, release_value(KEY, existing.release_snapshot)
         row = SourceArtifact(
             owner_id=user_id,
             source_key=KEY,
@@ -268,9 +292,9 @@ async def persist_manifest(user_id, release, generation):
             sha256=digest,
             descriptor=descriptor.model_dump(mode="json"),
             encrypted_content=encrypt_secrets({"manifest": base64.b64encode(content).decode()}),
-            release_snapshot=release.model_dump(mode="json"),
+            release_snapshot=updated.model_dump(mode="json"),
         )
         db.add(row)
         await db.flush()
         db.add(AuditEvent(actor_id=user_id, action="source.artifact.inspected", entity_id=row.id))
-        return row.id
+        return row.id, updated

@@ -269,7 +269,7 @@ def test_manifest_descriptor_freezes_the_exact_sidecar_list():
         ],
     }
 
-    descriptor, content = manifest_descriptor(release, manifest)
+    descriptor, content, files = manifest_descriptor(release, manifest)
 
     assert descriptor.parser == "chomikuj-file-list"
     assert descriptor.name == "Wojna Lotosowa-02.Bratobójca"
@@ -281,6 +281,11 @@ def test_manifest_descriptor_freezes_the_exact_sidecar_list():
     import hashlib
 
     assert descriptor.artifact_sha256 == hashlib.sha256(content).hexdigest()
+    # The frozen release will carry exactly these names and byte-exact sizes.
+    assert files == [
+        {"file_id": "9001", "name": "01.mp3", "size_bytes": 1048577, "size_exact": True},
+        {"file_id": "9002", "name": "02.mp3", "size_bytes": 2048, "size_exact": True},
+    ]
 
 
 def test_manifest_descriptor_mirrors_the_sidecar_sanitization():
@@ -293,7 +298,7 @@ def test_manifest_descriptor_mirrors_the_sidecar_sanitization():
         ],
     }
 
-    descriptor, _content = manifest_descriptor(release, manifest)
+    descriptor, _content, _files = manifest_descriptor(release, manifest)
 
     # chomikujd strips control characters, replaces separators in a component
     # and keeps only the basename of a file; the frozen paths must be the ones
@@ -402,3 +407,25 @@ def test_transfer_stage_reports_the_unpacked_count():
         "Download complete; 12 file(s) unpacked from the archive; "
         "file inspection and library confirmation are still required",
     )
+
+
+def test_manifest_descriptor_keeps_duplicate_file_names_apart():
+    release = chomikuj_release()
+    manifest = {
+        "exact": True,
+        "name": "Kristodd Jay",
+        "files": [
+            {"file_id": "9001", "name": "Bratobójca", "size_bytes": 10, "size_exact": True},
+            {"file_id": "9002", "name": "Bratobójca", "size_bytes": 20, "size_exact": True},
+        ],
+    }
+
+    descriptor, _content, files = manifest_descriptor(release, manifest)
+
+    # Writing both under one name would make the second overwrite the first.
+    assert [item.path for item in descriptor.files] == [
+        "Kristodd Jay/Bratobójca",
+        "Kristodd Jay/Bratobójca-1",
+    ]
+    assert [item["name"] for item in files] == ["Bratobójca", "Bratobójca-1"]
+    assert descriptor.torrent_bytes == 30
