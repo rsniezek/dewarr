@@ -56,7 +56,6 @@ export default function SourceReleaseDetails({
 }) {
   const [tab, setTab] = useState("Description");
   const tabsId = useId();
-  const tabs = ["Description", "Media info", "Details"];
   const original = item.release;
   const detail = useQuery({
     queryKey: ["mam-release", original.source_id],
@@ -72,6 +71,12 @@ export default function SourceReleaseDetails({
   });
   const release = detail.data || original;
   const mam = release.source === "mam" ? release : null;
+  const chomikuj = release.source === "chomikuj" ? release : null;
+  const chomikujFiles = chomikuj?.files ?? [];
+  // "Media info" is MAM metadata; chomikuj folders have no such block, and an
+  // always-empty tab made the dialog look broken. Show the file list instead.
+  const tabs = ["Description", ...(mam ? ["Media info"] : []), "Details"];
+  const activeTab = tabs.includes(tab) ? tab : tabs[0];
   const edition =
     release.source === "chomikuj" ? editionResolution(release.details) : null;
   return (
@@ -95,6 +100,10 @@ export default function SourceReleaseDetails({
         <h2>{release.title}</h2>
         <p className="muted">
           {release.authors?.join(", ") || "Author not supplied"}
+          {release.authors?.length &&
+          release.details?.author_basis === "release_title"
+            ? " · from release name"
+            : ""}
         </p>
         {edition && (
           <p className="muted release-edition">
@@ -123,7 +132,9 @@ export default function SourceReleaseDetails({
             <dd>
               {release.protocol === "soulseek"
                 ? "Peer online"
-                : `${release.seeders ?? "Unknown"} seeders`}
+                : release.protocol === "direct"
+                  ? "Direct download"
+                  : `${release.seeders ?? "Unknown"} seeders`}
             </dd>
           </div>
           <div>
@@ -202,9 +213,9 @@ export default function SourceReleaseDetails({
               key={name}
               id={`${tabsId}-tab-${index}`}
               role="tab"
-              aria-selected={tab === name}
+              aria-selected={activeTab === name}
               aria-controls={`${tabsId}-panel-${index}`}
-              tabIndex={tab === name ? 0 : -1}
+              tabIndex={activeTab === name ? 0 : -1}
               onClick={() => setTab(name)}
               onKeyDown={(event) => {
                 const next =
@@ -232,14 +243,16 @@ export default function SourceReleaseDetails({
           className="release-tab-panel"
           role="tabpanel"
           tabIndex={0}
-          id={`${tabsId}-panel-${tabs.indexOf(tab)}`}
-          aria-labelledby={`${tabsId}-tab-${tabs.indexOf(tab)}`}
+          id={`${tabsId}-panel-${tabs.indexOf(activeTab)}`}
+          aria-labelledby={`${tabsId}-tab-${tabs.indexOf(activeTab)}`}
         >
-          {tab === "Description" && (
+          {activeTab === "Description" && (
             <ReleaseDescription text={release.description} />
           )}
-          {tab === "Media info" && <ReleaseMediaInfo text={mam?.media_info} />}
-          {tab === "Details" && (
+          {activeTab === "Media info" && (
+            <ReleaseMediaInfo text={mam?.media_info} />
+          )}
+          {activeTab === "Details" && (
             <>
               <dl className="release-facts">
                 {Object.entries({
@@ -255,7 +268,11 @@ export default function SourceReleaseDetails({
                     release.size_bytes == null
                       ? "Unknown"
                       : transferSize(release.size_bytes),
-                  Seeds: release.seeders?.toLocaleString() ?? "Unknown",
+                  ...(release.protocol === "direct"
+                    ? { Availability: "Direct download" }
+                    : {
+                        Seeds: release.seeders?.toLocaleString() ?? "Unknown",
+                      }),
                   Narrators: release.narrators?.join(", ") || "Not supplied",
                   Language: release.language || "Not supplied",
                   ...(edition
@@ -295,6 +312,14 @@ export default function SourceReleaseDetails({
                             .join(", ") || "Not supplied",
                       }
                     : {}),
+                  ...(chomikuj
+                    ? {
+                        Folder: chomikuj.folder_name || "Not supplied",
+                        Files: chomikujFiles.length
+                          ? `${chomikujFiles.length.toLocaleString()} listed`
+                          : "None listed",
+                      }
+                    : {}),
                 }).map(([label, value]) => (
                   <div key={label}>
                     <dt>{label}</dt>
@@ -302,6 +327,39 @@ export default function SourceReleaseDetails({
                   </div>
                 ))}
               </dl>
+              {chomikuj && (
+                <div className="release-contents">
+                  <h3>Contents</h3>
+                  {chomikujFiles.length ? (
+                    <>
+                      <ul className="release-files">
+                        {chomikujFiles.slice(0, 100).map((file) => (
+                          <li key={file.file_id}>
+                            <span>{file.name}</span>
+                            <span className="release-file-size">
+                              {transferSize(file.size_bytes)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      {chomikujFiles.length > 100 && (
+                        <p className="muted">
+                          Showing 100 of {chomikujFiles.length.toLocaleString()}{" "}
+                          listed files.
+                        </p>
+                      )}
+                      {!chomikuj.size_exact && (
+                        <p className="muted">
+                          Search listing sizes are KB-rounded; the exact file
+                          list and sizes are fetched before download.
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="muted">The source did not list any files.</p>
+                  )}
+                </div>
+              )}
             </>
           )}
         </section>

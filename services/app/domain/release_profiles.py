@@ -492,6 +492,39 @@ def indexer_title_authors(release, work):
     return sorted(matched)
 
 
+def chomikuj_title_authors(release, work):
+    """Author credits written into chomikuj folder/file names, for display only.
+
+    chomikuj has no metadata fields, so uploaders write the credit into the
+    names ("Jay Kristoff - Title", "Title - Jay Kristoff", "Kristoff Jay -
+    Title"). That is useful evidence for the details dialog, but it is not a work identity claim: a
+    translated title still needs an edition resolution. This helper is
+    deliberately not called from ``assess_release``.
+    """
+    candidates = [getattr(release, "title", ""), getattr(release, "folder_name", "")]
+    candidates.extend(getattr(item, "name", "") for item in getattr(release, "files", []) or [])
+    variants = {}
+    for author in work["authors"]:
+        words = str(author).split()
+        if credit := normalized(author):
+            variants[credit] = author
+        # Inverted upload credits ("Kristoff Jay - ...") are common in Polish
+        # folders; they still have to name a catalog author exactly.
+        for split in range(1, len(words)):
+            given = " ".join(words[:split])
+            surname = " ".join(words[split:])
+            if credit := normalized(f"{surname} {given}"):
+                variants.setdefault(credit, author)
+    matched = set()
+    for value in candidates:
+        # Uploaders use both "Author - Title" and "Title - Author"; inspect
+        # every dash-delimited credit, not only the first one.
+        for segment in re.split(r"\s+[-–—]\s*|[-–—]\s+", str(value or "")):
+            if credit := variants.get(normalized(segment)):
+                matched.add(credit)
+    return [author for author in work["authors"] if author in matched]
+
+
 def catalog_language_release(release, work):
     """Infer postfix language only beyond the matched catalog title/credit pair.
 

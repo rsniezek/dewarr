@@ -15,6 +15,11 @@ from app.adapters.chomikuj import (
 from app.adapters.contracts import AdapterError, DownloadFile, FailureKind
 from app.domain.automatic_selection import wanted_protocol
 from app.domain.download_attempts import direct_files, direct_release, identities, transfer_stage
+from app.domain.release_profiles import (
+    ReleasePreferences,
+    assess_release,
+    chomikuj_title_authors,
+)
 
 SHA = "ab" * 32
 
@@ -470,3 +475,53 @@ def test_file_extensions_still_decide_the_medium_without_a_guess() -> None:
 
     assert release.medium == "ebook"
     assert "medium_basis" not in release.details
+
+
+WORK = {"title": "Kinslayer", "authors": ["Jay Kristoff"]}
+
+
+def test_chomikuj_upload_credits_fill_display_authors_without_identifying_the_work() -> None:
+    release = release_from_result(
+        {
+            "source_id": "folder:284291:408",
+            "title": "Jay Kristoff - Wampirze cesarstwo 03 - Cesarstwo świtu",
+            "folder_name": "Jay Kristoff - Wampirze cesarstwo 03 - Cesarstwo świtu",
+            "files": [
+                {
+                    "file_id": "1",
+                    "name": "Jay Kristoff - Wampirze cesarstwo 03 - Cesarstwo świtu (02)",
+                    "size_bytes": 10,
+                },
+                {
+                    "file_id": "2",
+                    "name": "Kristoff Jay - 03 Cesarstwo świtu (czyta Albert Osik) 67 kbps",
+                    "size_bytes": 20,
+                },
+            ],
+        },
+        observed_at="2026-11-26T00:00:00Z",
+    )
+
+    # Direct and inverted credits both name the catalog author exactly.
+    assert chomikuj_title_authors(release, WORK) == ["Jay Kristoff"]
+    # The credit is display-only evidence: it must not identify a translated
+    # work without an edition resolution.
+    assert assess_release(release, WORK, ReleasePreferences()).identity == "unmatched"
+
+
+def test_a_chomikuj_name_without_a_credit_invents_no_author() -> None:
+    assert chomikuj_title_authors(chomikuj_release(), WORK) == []
+
+
+def test_a_trailing_chomikuj_credit_is_recognised() -> None:
+    release = release_from_result(
+        {
+            "source_id": "folder:20329327:4556",
+            "title": "Bratobójca",
+            "folder_name": "Kristodd Jay",
+            "files": [{"file_id": "1", "name": "Bratobójca - Jay Kristoff", "size_bytes": 10}],
+        },
+        observed_at="2026-11-26T00:00:00Z",
+    )
+
+    assert chomikuj_title_authors(release, WORK) == ["Jay Kristoff"]

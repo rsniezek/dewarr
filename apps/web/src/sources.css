@@ -620,6 +620,34 @@
   padding-left: 14px;
   margin-bottom: 6px;
 }
+.release-contents h3 {
+  margin-bottom: 10px;
+}
+.release-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.release-files li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.release-files li:first-child {
+  border-top: 0;
+}
+.release-file-size {
+  color: var(--muted);
+  white-space: nowrap;
+}
 .release-media-sections {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

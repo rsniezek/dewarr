@@ -24,6 +24,7 @@ from app.domain.release_profiles import (
     ReleaseAssessment,
     assess_release,
     catalog_language_release,
+    chomikuj_title_authors,
     indexer_title_authors,
     ranking_key,
 )
@@ -143,15 +144,23 @@ async def view(db, user, operation_id):
         release = parse_release(row.source_key, row.release_snapshot)
         release = catalog_language_release(release, work)
         assessment = assess_release(release, work, preferences, payload["medium"])
-        if not changed and (authors := indexer_title_authors(release, work)):
+        if not changed:
             # Display parsed credits without rewriting the saved source evidence.
             # Acquisition continues to assess the original name and source facts.
-            release = release.model_copy(
-                update={
-                    "authors": authors,
-                    "details": {**release.details, "author_basis": "release_title"},
-                }
+            # chomikuj names carry no structured fields, so a leading uploader
+            # credit is shown but never used to identify a translated work.
+            authors = (
+                chomikuj_title_authors(release, work)
+                if release.source == "chomikuj"
+                else indexer_title_authors(release, work)
             )
+            if authors:
+                release = release.model_copy(
+                    update={
+                        "authors": authors,
+                        "details": {**release.details, "author_basis": "release_title"},
+                    }
+                )
         connection = connections.get(row.source_key)
         ranked.append(
             RankedReleaseView(
