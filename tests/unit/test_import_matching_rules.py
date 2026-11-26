@@ -280,3 +280,29 @@ def test_identified_ebook_accepts_short_title_and_keeps_meaningful_subtitles():
             "Embedded title is missing or differs"
             in candidate_evidence(facts, version, work, work, False).conflicts
         )
+
+
+def test_candidate_reports_whether_it_satisfies_the_linked_request():
+    facts, version, work = facts_and_version()
+    rule = {
+        "medium": "audio",
+        "language": "pl",
+        "abridged": None,
+        "version_id": None,
+        "required_narrators": [],
+    }
+
+    english = candidate_evidence(facts, version, work, work, False, request_rule=rule)
+    assert english.satisfies_request is False
+
+    version.language = "pl"
+    polish = candidate_evidence(facts, version, work, work, False, request_rule=rule)
+    assert polish.satisfies_request is True
+
+    rule["required_narrators"] = ["Someone Else"]
+    assert (
+        candidate_evidence(facts, version, work, work, False, request_rule=rule).satisfies_request
+        is False
+    )
+    # Without a linked request the flag stays neutral, not false.
+    assert candidate_evidence(facts, version, work, work, False).satisfies_request is None

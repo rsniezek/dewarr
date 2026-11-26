@@ -14,6 +14,8 @@ from app.db.models import (
     Work,
     WorkMetadataSource,
 )
+from app.domain import narrators
+from app.domain.acquisition import language_accepts
 from app.domain.catalog_titles import display_title_sql
 from app.domain.identity import normalized
 from app.domain.title_matching import compatible_title, title_search_variants
@@ -33,6 +35,11 @@ MATCHER_VERSION = 8
 MAX_CANDIDATES = 50
 
 
+class MatchRequest(StrictModel):
+    medium: str
+    language: str | None = None
+
+
 class MatchCandidate(StrictModel):
     work_id: UUID
     version_id: UUID
@@ -46,6 +53,8 @@ class MatchCandidate(StrictModel):
     identifier_match: bool
     reasons: list[str]
     conflicts: list[str]
+    # None when the inspection is not linked to a member request.
+    satisfies_request: bool | None = None
     version_revision: str
     work_revision: str
 
@@ -58,6 +67,7 @@ class GroupMatch(StrictModel):
     candidates: list[MatchCandidate]
     selected_version_id: UUID | None = None
     truncated: bool = False
+    request: MatchRequest | None = None
     revision: str
 
 
@@ -107,7 +117,9 @@ def usable_version():
     return or_(catalog, library, recorded)
 
 
-def candidate_evidence(facts, version, origin, work, needs_review, *, request_match=None):
+def candidate_evidence(
+    facts, version, origin, work, needs_review, *, request_match=None, request_rule=None
+):
     expected_ids = {(item.namespace, item.value) for item in facts.identifiers}
     ids = catalog_identifiers(version.identifiers)
     shared = expected_ids & ids
@@ -147,6 +159,21 @@ def candidate_evidence(facts, version, origin, work, needs_review, *, request_ma
         and any(value != language_key(language) for value in facts.languages)
     ):
         conflicts.append("Language differs")
+    satisfies_request = None
+    if request_rule is not None:
+        satisfies_request = (
+            version.medium == request_rule.get("medium")
+            and language_accepts(request_rule.get("language"), language)
+            and (
+                request_rule.get("abridged") is None
+                or version.abridged == request_rule.get("abridged")
+            )
+            and narrators.accepts(request_rule.get("required_narrators") or [], version.narrators)
+            and (
+                not request_rule.get("version_id")
+                or str(version.id) == str(request_rule["version_id"])
+            )
+        )
     if facts.years and version.publication_year and facts.years != [version.publication_year]:
         conflicts.append("Recording year differs")
     if facts.abridged and (version.abridged is None or facts.abridged != [version.abridged]):
@@ -176,6 +203,7 @@ def candidate_evidence(facts, version, origin, work, needs_review, *, request_ma
         identifier_match=bool(shared),
         reasons=reasons,
         conflicts=conflicts,
+        satisfies_request=satisfies_request,
         version_revision=version_revision(version),
         work_revision=fingerprint(
             {
@@ -199,9 +227,13 @@ def candidate_evidence(facts, version, origin, work, needs_review, *, request_ma
 async def match_group(db, snapshot, grouping_revision, group, *, inspection=None):
     facts = group_evidence(snapshot, group)
     request_match = None
+    request_rule = None
     if inspection is not None:
-        from app.importing.linked_download import inspection_match
+        from app.importing.linked_download import inspection_match, inspection_selection
 
+        selection = await inspection_selection(db, inspection)
+        if selection is not None:
+            request_rule = selection.frozen.get("requirements")
         request_match = await inspection_match(db, inspection, group)
     conditions = []
     if facts.identifiers:
@@ -260,7 +292,15 @@ async def match_group(db, snapshot, grouping_revision, group, *, inspection=None
             )
         work = canonical[origin.id]
         candidates.append(
-            candidate_evidence(facts, version, origin, work, review, request_match=request_match)
+            candidate_evidence(
+                facts,
+                version,
+                origin,
+                work,
+                review,
+                request_match=request_match,
+                request_rule=request_rule,
+            )
         )
     candidates.sort(
         key=lambda row: (not row.identifier_match, len(row.conflicts), str(row.version_id))
@@ -302,6 +342,14 @@ async def match_group(db, snapshot, grouping_revision, group, *, inspection=None
         "candidates": [row.model_dump(mode="json") for row in candidates],
         "selected_version_id": str(chosen.version_id) if chosen else None,
         "truncated": len(rows) > MAX_CANDIDATES,
+        "request": (
+            {
+                "medium": request_rule["medium"],
+                "language": request_rule.get("language"),
+            }
+            if request_rule is not None
+            else None
+        ),
     }
     return GroupMatch(
         **content,

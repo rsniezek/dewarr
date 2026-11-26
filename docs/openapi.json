@@ -28032,6 +28032,16 @@
             "title": "Truncated",
             "default": false
           },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "revision": {
             "type": "string",
             "title": "Revision"
@@ -31175,6 +31185,17 @@
             "type": "array",
             "title": "Conflicts"
           },
+          "satisfies_request": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfies Request"
+          },
           "version_revision": {
             "type": "string",
             "title": "Version Revision"
@@ -31319,6 +31340,31 @@
           "limit"
         ],
         "title": "MatchPage"
+      },
+      "MatchRequest": {
+        "properties": {
+          "medium": {
+            "type": "string",
+            "title": "Medium"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "medium"
+        ],
+        "title": "MatchRequest"
       },
       "MatchResult": {
         "properties": {

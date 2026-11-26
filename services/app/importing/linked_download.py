@@ -146,7 +146,8 @@ async def file_match(db, work, selection, inspection, group):
     )
 
 
-async def inspection_match(db, inspection, group):
+async def inspection_selection(db, inspection):
+    """The one committed selection linked to this reviewed download, if any."""
     row = (
         await db.execute(
             select(AcquisitionSelection, DownloadAttempt)
@@ -162,6 +163,13 @@ async def inspection_match(db, inspection, group):
     from app.domain import download_memberships
 
     if len(await download_memberships.for_attempt(db, attempt.id)) != 1:
+        return None
+    return selection
+
+
+async def inspection_match(db, inspection, group):
+    selection = await inspection_selection(db, inspection)
+    if selection is None:
         return None
     work = await canonical_work(db, UUID(selection.frozen["origin_work_id"]))
     return await file_match(db, work, selection, inspection, group)

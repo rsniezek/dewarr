@@ -8,6 +8,34 @@ import { randomUUID } from "../randomUUID";
 
 type Inspection = components["schemas"]["InspectionView"];
 type Plan = components["schemas"]["FrozenPlanView"];
+type Candidate = components["schemas"]["MatchCandidate"];
+
+function editionLabel(candidate: Candidate) {
+  const language = candidate.language
+    ? candidate.language.toUpperCase()
+    : "Language unknown";
+  const narrators = candidate.narrators.length
+    ? candidate.narrators.join(", ")
+    : "Narrator unknown";
+  const year = candidate.year ? String(candidate.year) : "Year unknown";
+  const fit =
+    candidate.satisfies_request === true
+      ? " · matches the request"
+      : candidate.satisfies_request === false
+        ? " · does not match the request"
+        : "";
+  return `${language} · ${narrators} · ${year} · ${
+    candidate.version_title || candidate.title
+  }${fit}`;
+}
+
+function candidateBlocked(candidate: Candidate) {
+  return candidate.conflicts.some(
+    (conflict) =>
+      conflict === "Resolve this catalog version's pending metadata conflict" ||
+      conflict === "This catalog identity was explicitly rejected",
+  );
+}
 
 /** A saved download needs a decision about its files, not another catalog workflow. */
 export default function DownloadMatchReview({
@@ -22,6 +50,7 @@ export default function DownloadMatchReview({
   const download = inspection.download!;
   const cache = useQueryClient();
   const [destinationId, setDestinationId] = useState("");
+  const [versionId, setVersionId] = useState("");
   const [complete, setComplete] = useState(false);
   const [reviewingFiles, setReviewingFiles] = useState(false);
   const prepared = useRef<{
@@ -66,12 +95,20 @@ export default function DownloadMatchReview({
   const match = data?.matches.items.find(
     (item) => item.group_key === group?.key,
   );
+  const request = match?.request;
   const candidates =
     match?.candidates.filter((item) => item.work_id === download.work_id) || [];
-  const identified = candidates.filter((item) => item.identifier_match);
+  const selectable = candidates.filter((item) => !candidateBlocked(item));
+  const identified = selectable.filter((item) => item.identifier_match);
+  const compatible = selectable.filter(
+    (item) => item.satisfies_request === true,
+  );
   const candidate =
-    candidates.find((item) => item.version_id === match?.selected_version_id) ||
-    (identified.length === 1 ? identified[0] : undefined);
+    selectable.find((item) => item.version_id === versionId) ||
+    selectable.find((item) => item.version_id === match?.selected_version_id) ||
+    (identified.length === 1 ? identified[0] : undefined) ||
+    (compatible.length === 1 ? compatible[0] : undefined) ||
+    selectable[0];
   const issues = [
     ...(download.file_conflicts || []),
     ...(match?.evidence.issues || []),
@@ -88,13 +125,27 @@ export default function DownloadMatchReview({
           !match?.evidence.authors?.length
         ),
     ) || [];
+  const requestMismatch =
+    !!request && !!candidate && candidate.satisfies_request === false;
+  const requiredLanguage = request?.language?.toLowerCase();
+  const fileEditionCompatible =
+    !requiredLanguage ||
+    (match?.evidence.languages || []).some(
+      (language) =>
+        language === requiredLanguage ||
+        language.startsWith(`${requiredLanguage}-`),
+    );
+  const autoConflicts =
+    !!candidate &&
+    match?.selected_version_id === candidate.version_id &&
+    conflicts.length > 0;
   const blocked =
     !group ||
     group.medium !== download.medium ||
     !match ||
     match.truncated ||
     identified.length > 1 ||
-    conflicts.length > 0 ||
+    autoConflicts ||
     issues.length > 0 ||
     match.candidates.some(
       (item) => item.identifier_match && item.work_id !== download.work_id,
@@ -306,6 +357,51 @@ export default function DownloadMatchReview({
               confirming that every chapter is included. Missing chapters cannot
               be inferred from a successful file read.
             </p>
+            {request && (
+              <p className="muted">
+                Request: {request.medium === "audio" ? "Audiobook" : "Ebook"}
+                {request.language
+                  ? ` in ${request.language.toUpperCase()}`
+                  : " in any language"}
+                .
+              </p>
+            )}
+            {!!selectable.length && (
+              <label className="download-destination">
+                Catalog edition
+                <select
+                  value={candidate?.version_id || ""}
+                  disabled={confirm.isPending || !!prepared.current}
+                  onChange={(event) => setVersionId(event.target.value)}
+                >
+                  {selectable.map((item) => (
+                    <option key={item.version_id} value={item.version_id}>
+                      {editionLabel(item)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!!conflicts.length && (
+              <p className="muted">Edition notes: {conflicts.join(" · ")}</p>
+            )}
+            {requestMismatch && (
+              <p className="notice">
+                This request asks for{" "}
+                {request?.language?.toUpperCase() || "a language"}{" "}
+                {request?.medium}; the selected edition is{" "}
+                {candidate?.language?.toUpperCase() || "unknown language"}.
+                Choose an edition marked as matching the request, or find
+                another download.
+              </p>
+            )}
+            {!candidate && !!requiredLanguage && !fileEditionCompatible && (
+              <p className="notice">
+                No catalog edition was identified, and the files do not declare{" "}
+                {requiredLanguage.toUpperCase()}. Choose a catalog edition or
+                find another download.
+              </p>
+            )}
             <label className="download-complete-check">
               <input
                 type="checkbox"
@@ -341,7 +437,13 @@ export default function DownloadMatchReview({
             <div className="actions">
               <button
                 className="primary"
-                disabled={!destination || !complete || confirm.isPending}
+                disabled={
+                  !destination ||
+                  !complete ||
+                  confirm.isPending ||
+                  requestMismatch ||
+                  (!candidate && !fileEditionCompatible)
+                }
                 onClick={() => confirm.mutate()}
               >
                 {confirm.isPending

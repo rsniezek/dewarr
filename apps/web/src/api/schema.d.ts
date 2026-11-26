@@ -9303,6 +9303,7 @@ export interface components {
        * @default false
        */
       truncated: boolean;
+      request?: components["schemas"]["MatchRequest"] | null;
       /** Revision */
       revision: string;
     };
@@ -10463,6 +10464,8 @@ export interface components {
       reasons: string[];
       /** Conflicts */
       conflicts: string[];
+      /** Satisfies Request */
+      satisfies_request?: boolean | null;
       /** Version Revision */
       version_revision: string;
       /** Work Revision */
@@ -10506,6 +10509,13 @@ export interface components {
        * @default 8
        */
       matcher_version: number;
+    };
+    /** MatchRequest */
+    MatchRequest: {
+      /** Medium */
+      medium: string;
+      /** Language */
+      language?: string | null;
     };
     /** MatchResult */
     MatchResult: {
