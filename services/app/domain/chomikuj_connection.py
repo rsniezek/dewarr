@@ -5,7 +5,7 @@ There is one chomikuj endpoint, configured once as a downloader (kind
 ``book_sources`` can enumerate it, and so the generation it stamps on a search
 changes exactly when the downloader settings do. Nothing is configured twice.
 
-A search runs the English query and, when a LubimyCzytaj provider is
+A search runs the English query and, when a Lubimy Czytać provider is
 configured, the Polish edition queries resolved for this work. Results keep
 their Polish folder titles; the resolution travels as evidence
 (``details["edition_resolution"]``) so assessment can accept them without

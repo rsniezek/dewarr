@@ -614,7 +614,7 @@ def assess_release(release, work, preferences, medium="all"):
     same_edition = bool(known & identifier_values(getattr(release, "isbn", None)))
     parsed_authors = indexer_title_authors(release, work)
     # A translated title is a different title. A Polish edition therefore has to
-    # arrive with explicit evidence: the resolver recorded which LubimyCzytaj
+    # arrive with explicit evidence: the resolver recorded which Lubimy Czytać
     # edition it is (and how it linked it: original title, ISBN/ASIN, shared
     # series+volume). Without that, the release is judged on its own title only.
     resolution = release.details.get("edition_resolution") or {}
@@ -649,7 +649,7 @@ def assess_release(release, work, preferences, medium="all"):
     elif resolution_corroborates:
         explanation.append(
             'Resolved to the Polish edition "'
-            f'{resolution.get("title") or ""}" on LubimyCzytaj'
+            f'{resolution.get("title") or ""}" on Lubimy Czytać'
             + (f" ({resolution.get('matched_by')})" if resolution.get("matched_by") else "")
             + "; file identity still needs inspection"
         )

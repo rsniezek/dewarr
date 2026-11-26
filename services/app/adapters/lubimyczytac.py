@@ -1,4 +1,4 @@
-"""Polish editions from LubimyCzytaj, read through its ABS metadata provider.
+"""Polish editions from Lubimy Czytać, read through its ABS metadata provider.
 
 Dewarr's catalog knows English works; chomikuj is a Polish source. This client
 only *observes* Polish editions — it never renames or rewrites a work. The
@@ -118,7 +118,9 @@ def editions_from_payload(
     if not isinstance(payload, dict):
         return []
     if "error" in payload and not payload.get("matches"):
-        raise AdapterError(FailureKind.PARSER, "LubimyCzytaj returned an error instead of matches.")
+        raise AdapterError(
+            FailureKind.PARSER, "Lubimy Czytać returned an error instead of matches."
+        )
     editions: list[LubimyCzytacEdition] = []
     # "all" is the search's "no preference" sentinel; treating it as a medium
     # name filtered every parsed edition out and looked like "no Polish book".
@@ -169,7 +171,7 @@ def editions_from_payload(
 
 
 class LubimyCzytacClient(JsonEndpoint):
-    """Search a LubimyCzytaj ABS provider. The token is presence-checked only."""
+    """Search a Lubimy Czytać ABS provider. The token is presence-checked only."""
 
     async def search(
         self, *, title: str, author: str = "", medium: str | None = None
@@ -179,6 +181,6 @@ class LubimyCzytacClient(JsonEndpoint):
             "search",
             params={"query": title, "author": author or None},
             timeout_seconds=SEARCH_TIMEOUT,
-            response_label="LubimyCzytaj response",
+            response_label="Lubimy Czytać response",
         )
         return editions_from_payload(body, medium=medium)

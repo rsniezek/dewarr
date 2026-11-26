@@ -17,7 +17,7 @@ Corroboration is conservative and fails closed. A match needs author overlap
 plus one of: ISBN/ASIN shared with the work, the LC original title equal to the
 work title, an identical (untranslated) title, or — weakest — the same series
 name and volume. The original title is the only general link between an English
-work and a Polish edition; the LubimyCzytaj provider must expose it (it is
+work and a Polish edition; the Lubimy Czytać provider must expose it (it is
 ``originalTitle`` in the provider's match payload).
 """
 
@@ -35,7 +35,7 @@ from app.domain.release_profiles import identifier_values
 from app.domain.title_matching import words
 
 MAX_QUERIES = 3
-# The provider scrapes LubimyCzytaj, so a resolved work is reused instead of
+# The provider scrapes Lubimy Czytać, so a resolved work is reused instead of
 # re-scraped on every source search (a search can be repeated within minutes).
 CACHE_TTL_SECONDS = 12 * 3600
 CACHE_MAX_ENTRIES = 256
@@ -244,12 +244,12 @@ async def plan(
     for query, author in attempts:
         try:
             # Identity, not format. A Polish translation of the work exists even
-            # when the LubimyCzytaj edition is print or ebook, and filtering by
+            # when the Lubimy Czytać edition is print or ebook, and filtering by
             # the release medium hid every Polish title for audiobook searches.
             found = await client.search(title=query, author=author, medium=None)
         except AdapterError as error:
             failed = True
-            warnings.append(f'LubimyCzytaj lookup for "{query}" failed: {error}')
+            warnings.append(f'Lubimy Czytać lookup for "{query}" failed: {error}')
             break
         for edition in found:
             key = (title_key(edition.title), edition.series_index or "", edition.isbn or "")
@@ -264,7 +264,7 @@ async def plan(
     if not matches:
         warnings.append(
             "No Polish edition could be corroborated; an ISBN/ASIN or the original "
-            "title of a LubimyCzytaj edition is required."
+            "title of a Lubimy Czytać edition is required."
         )
     return {
         "work_title": title,

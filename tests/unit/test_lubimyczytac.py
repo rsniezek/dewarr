@@ -1,4 +1,4 @@
-"""LubimyCzytaj provider payloads: real shapes observed on the snowlab instance."""
+"""Lubimy Czytać provider payloads: real shapes observed on the snowlab instance."""
 
 import httpx
 import pytest
