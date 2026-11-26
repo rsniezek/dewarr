@@ -4836,6 +4836,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/source-searches/{search_id}/results/{result_id}/folder-url": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Chomikuj Folder Url
+     * @description Resolve the chomikuj.pl web directory for a saved folder result.
+     */
+    get: operations["chomikuj_folder_url_api_source_searches__search_id__results__result_id__folder_url_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/source-searches/{search_id}/results/{result_id}/contents": {
     parameters: {
       query?: never;
@@ -6960,6 +6980,17 @@ export interface components {
       name: string;
       /** Size Bytes */
       size_bytes: number;
+    };
+    /** ChomikujFolderUrlView */
+    ChomikujFolderUrlView: {
+      /** Source Id */
+      source_id: string;
+      /** Account Name */
+      account_name?: string | null;
+      /** Path */
+      path?: string[];
+      /** Web Url */
+      web_url: string;
     };
     /**
      * ChomikujRelease
@@ -25356,6 +25387,38 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["OperationView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  chomikuj_folder_url_api_source_searches__search_id__results__result_id__folder_url_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        search_id: string;
+        result_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChomikujFolderUrlView"];
         };
       };
       /** @description Validation Error */

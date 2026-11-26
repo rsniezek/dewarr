@@ -221,6 +221,22 @@ async def search(user_id, argument, *, expected_generation):
     )
 
 
+async def folder_url(user_id, release):
+    """Resolve a chomikuj folder's public web path, when the API can."""
+    async with session_factory()() as db, db.begin():
+        await check_actor(db, user_id)
+        source = await db.get(SourceConnection, KEY)
+        if not source or not source.enabled:
+            raise HTTPException(409, "chomikuj.pl is not enabled")
+        endpoint = source.base_url
+        token = decrypt_secrets(source.encrypted_secrets).get("token", "")
+    async with ChomikujClient(endpoint, token) as client:
+        return await client.folder_url(
+            source_id=release.source_id,
+            folder_name=release.folder_name or release.title,
+        )
+
+
 async def persist_manifest(user_id, release, generation):
     """Freeze a byte-exact chomikuj file list as a source artifact.
 

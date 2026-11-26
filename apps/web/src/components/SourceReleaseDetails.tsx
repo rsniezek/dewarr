@@ -69,6 +69,26 @@ export default function SourceReleaseDetails({
     staleTime: 60_000,
     retry: false,
   });
+  const folderUrl = useQuery({
+    queryKey: ["chomikuj-folder-url", searchId, item.id],
+    enabled:
+      original.source === "chomikuj" &&
+      original.source_id.startsWith("folder:") &&
+      Boolean(original.folder_id),
+    queryFn: async () =>
+      result(
+        await api.GET(
+          "/api/source-searches/{search_id}/results/{result_id}/folder-url",
+          {
+            params: {
+              path: { search_id: searchId, result_id: item.id },
+            },
+          },
+        ),
+      ),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
   const release = detail.data || original;
   const mam = release.source === "mam" ? release : null;
   const chomikuj = release.source === "chomikuj" ? release : null;
@@ -81,6 +101,8 @@ export default function SourceReleaseDetails({
     typeof chomikuj?.details?.account_name === "string"
       ? chomikuj.details.account_name
       : "";
+  const chomikujFolderUrl = folderUrl.data?.web_url || "";
+  const chomikujPath = folderUrl.data?.path?.join(" / ") || "";
   // "Media info" is MAM metadata; chomikuj folders have no such block, and an
   // always-empty tab made the dialog look broken. Show the file list instead.
   const tabs = ["Description", ...(mam ? ["Media info"] : []), "Details"];
@@ -193,11 +215,15 @@ export default function SourceReleaseDetails({
               View on MAM <ExternalLink size={14} />
             </a>
           )}
-          {chomikuj && chomikujWebUrl && (
+          {chomikuj && chomikujFolderUrl ? (
+            <a href={chomikujFolderUrl} target="_blank" rel="noreferrer">
+              Open folder on chomikuj.pl <ExternalLink size={14} />
+            </a>
+          ) : chomikuj && chomikujWebUrl ? (
             <a href={chomikujWebUrl} target="_blank" rel="noreferrer">
               Open uploader on chomikuj.pl <ExternalLink size={14} />
             </a>
-          )}
+          ) : null}
         </div>
         {detail.isFetching && (
           <p className="muted" role="status">
@@ -333,6 +359,7 @@ export default function SourceReleaseDetails({
                         Folder: chomikuj.folder_name || "Not supplied",
                         Uploader: chomikujUploader || "Not supplied",
                         "Source ID": chomikuj.source_id,
+                        ...(chomikujPath ? { Path: chomikujPath } : {}),
                         Files: chomikujFiles.length
                           ? `${chomikujFiles.length.toLocaleString()} listed`
                           : "None listed",

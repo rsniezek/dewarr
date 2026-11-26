@@ -608,3 +608,28 @@ def test_a_chomikuj_release_links_back_to_its_uploader() -> None:
 
     assert release.details["account_name"] == "subsiskill"
     assert release.details["web_url"] == "https://chomikuj.pl/subsiskill"
+
+
+async def test_chomikuj_folder_url_requests_the_sidecar_path() -> None:
+    seen = {}
+
+    async def fake_request(method, path, *, json=None, params=None, operation=None):
+        seen.update(method=method, path=path, json=json, operation=operation)
+        return {
+            "source_id": "folder:1:2",
+            "account_name": "alice",
+            "path": ["Music", "Book"],
+            "web_url": "https://chomikuj.pl/alice/Music/Book,2",
+        }
+
+    async with ChomikujClient("http://127.0.0.1:8210") as client:
+        client.request = fake_request
+        body = await client.folder_url(source_id="folder:1:2", folder_name="Book")
+
+    assert seen == {
+        "method": "POST",
+        "path": "/folder-url",
+        "json": {"source_id": "folder:1:2", "folder_name": "Book"},
+        "operation": "folder-url",
+    }
+    assert body["web_url"] == "https://chomikuj.pl/alice/Music/Book,2"

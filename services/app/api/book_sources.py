@@ -71,6 +71,13 @@ class SearchQueryPlan(BaseModel):
     warnings: list[str]
 
 
+class ChomikujFolderUrlView(BaseModel):
+    source_id: str
+    account_name: str | None = None
+    path: list[str] = Field(default_factory=list)
+    web_url: str
+
+
 class RankedReleaseView(BaseModel):
     id: UUID
     release: SourceRelease
@@ -337,6 +344,26 @@ async def download_release(
     response = OperationView.model_validate(operation)
     await db.commit()
     return response
+
+
+@router.get(
+    "/source-searches/{search_id}/results/{result_id}/folder-url",
+    response_model=ChomikujFolderUrlView,
+)
+async def chomikuj_folder_url(search_id: UUID, result_id: UUID, user: Member, db: Database):
+    """Resolve the chomikuj.pl web directory for a saved folder result."""
+    from app.domain import chomikuj_connection
+
+    row = await db.get(SourceResult, result_id)
+    if (
+        not row
+        or row.owner_id != user.id
+        or row.operation_id != search_id
+        or row.source_key != "chomikuj"
+    ):
+        raise HTTPException(404, "Source release not found")
+    release = parse_release("chomikuj", row.release_snapshot)
+    return await chomikuj_connection.folder_url(user.id, release)
 
 
 @router.get(

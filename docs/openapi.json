@@ -15993,6 +15993,60 @@
         }
       }
     },
+    "/api/source-searches/{search_id}/results/{result_id}/folder-url": {
+      "get": {
+        "tags": [
+          "book-sources"
+        ],
+        "summary": "Chomikuj Folder Url",
+        "description": "Resolve the chomikuj.pl web directory for a saved folder result.",
+        "operationId": "chomikuj_folder_url_api_source_searches__search_id__results__result_id__folder_url_get",
+        "parameters": [
+          {
+            "name": "search_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Search Id"
+            }
+          },
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Result Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChomikujFolderUrlView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/source-searches/{search_id}/results/{result_id}/contents": {
       "get": {
         "tags": [
@@ -21715,6 +21769,42 @@
           "size_bytes"
         ],
         "title": "ChomikujFile"
+      },
+      "ChomikujFolderUrlView": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "web_url": {
+            "type": "string",
+            "title": "Web Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "web_url"
+        ],
+        "title": "ChomikujFolderUrlView"
       },
       "ChomikujRelease": {
         "properties": {

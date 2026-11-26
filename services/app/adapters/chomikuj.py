@@ -581,6 +581,15 @@ class ChomikujClient:
             )
         return body
 
+    async def folder_url(self, *, source_id: str, folder_name: str):
+        """Resolve the chomikuj.pl web directory for a folder search result."""
+        return await self.request(
+            "POST",
+            "/folder-url",
+            json={"source_id": str(source_id), "folder_name": str(folder_name)},
+            operation="folder-url",
+        )
+
     async def search(self, query: str, author: str = "", medium: str | None = None):
         """Release search; used by the source adapter in a later patch."""
         body = await self.request(
