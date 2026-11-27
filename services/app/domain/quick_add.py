@@ -187,7 +187,13 @@ async def start_search(db, user, operation, intent, pending, held, payload):
     )
     names = {row.key: source_display_name(row.key, row) for row in rows}
     connected = {row.key for row in rows if row.key in SOURCE_NAMES or row.source_type == "direct"}
-    order = source_strategy.search_order(profile.preferences.source_order, connected)
+    roots_by_key = {
+        row.key: "direct" if row.source_type == "direct" else row.key.split(":", 1)[0]
+        for row in rows
+    }
+    order = source_strategy.search_order(
+        profile.preferences.source_order, connected, roots_by_key=roots_by_key
+    )
     plan = {
         "strategy": profile.preferences.source_strategy,
         "fallback": profile.preferences.source_fallback,

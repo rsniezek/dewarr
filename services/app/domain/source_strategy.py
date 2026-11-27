@@ -14,9 +14,24 @@ def roots(source_order: list[str]) -> list[str]:
     return ordered
 
 
-def search_order(source_order: list[str], connected: set[str]) -> list[str]:
-    """Priority roots that are connected, then any other connected source."""
+def search_order(
+    source_order: list[str],
+    connected: set[str],
+    *,
+    roots_by_key: dict[str, str] | None = None,
+) -> list[str]:
+    """Priority roots that are connected, then any other connected source.
+
+    A source key is usually ``<protocol>`` or ``<protocol>:<id>``. A legacy
+    direct sidecar keeps the stable key ``chomikuj`` while its protocol is
+    ``direct``; ``roots_by_key`` lets the caller rank it under ``direct``
+    without renaming the key that old results and artifacts reference.
+    """
+
     ordered: list[str] = []
+
+    def root_for(key: str) -> str:
+        return (roots_by_key or {}).get(key, key.split(":", 1)[0])
 
     def add(key: str) -> None:
         if key in connected and key not in ordered:
@@ -24,7 +39,7 @@ def search_order(source_order: list[str], connected: set[str]) -> list[str]:
 
     for item in source_order:
         root = item.split(":", 1)[0]
-        matches = [key for key in connected if key == item or key.split(":", 1)[0] == root]
+        matches = [key for key in connected if key == item or root_for(key) == root]
         for key in sorted(matches):
             add(key)
     for key in sorted(connected):
