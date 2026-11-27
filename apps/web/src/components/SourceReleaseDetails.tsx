@@ -17,6 +17,8 @@ type Item = components["schemas"]["BookSearchView"]["items"][number];
 export function ReleaseTags({ release }: { release: Item["release"] }) {
   const edition =
     release.source === "chomikuj" ? editionResolution(release.details) : null;
+  const confirmedEdition =
+    edition?.confidence === "corroborated" ? edition : null;
   return (
     <span className="release-tags">
       {release.source === "mam" &&
@@ -26,10 +28,10 @@ export function ReleaseTags({ release }: { release: Item["release"] }) {
       {release.source === "mam" && release.vip && (
         <span className="release-tag vip">VIP</span>
       )}
-      {edition && (
+      {confirmedEdition && (
         <span
           className="release-tag edition"
-          title={`Polish edition ${editionLabel(edition)}`}
+          title={`Polish edition ${editionLabel(confirmedEdition)}`}
         >
           PL edition
         </span>
@@ -158,7 +160,10 @@ export default function SourceReleaseDetails({
         </p>
         {edition && (
           <p className="muted release-edition">
-            Polish edition {editionLabel(edition)}
+            {edition.confidence === "corroborated"
+              ? "Polish edition"
+              : "Possible Polish edition"}{" "}
+            {editionLabel(edition)}
             {edition.matched_by
               ? ` · matched by ${matchBasisLabel(edition.matched_by)}`
               : ""}

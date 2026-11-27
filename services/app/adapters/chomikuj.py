@@ -265,8 +265,12 @@ def release_from_result(
     language = None
     if resolution:
         details["edition_resolution"] = resolution
-        language = resolution.get("language")
-        details["language_basis"] = "edition_resolution"
+        # A possible series+volume match locates an edition for review; it is
+        # not evidence that this file is that Polish edition. Claiming the
+        # language here made English ebooks pass a Polish request.
+        if resolution.get("confidence") == "corroborated":
+            language = resolution.get("language")
+            details["language_basis"] = "edition_resolution"
     return ChomikujRelease(
         source_id=str(result.get("source_id") or ""),
         raw_title=str(result.get("raw_title") or title),

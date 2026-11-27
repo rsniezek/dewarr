@@ -10,6 +10,8 @@ from app.adapters.lubimyczytac import LubimyCzytacEdition
 from app.adapters.source_releases import RELEASE_TYPES, SOURCE_NAMES, release_value
 from app.domain.edition_resolution import (
     MAX_QUERIES,
+    EditionMatch,
+    edition_details,
     match_editions,
     plan,
 )
@@ -373,3 +375,52 @@ def test_an_inferred_medium_is_explained_as_release_name_evidence() -> None:
     )
     assessment = assess_release(release, WORK, ReleasePreferences())
     assert any("Medium reported in the release name" in line for line in assessment.explanation)
+
+
+def test_a_possible_resolution_locating_the_edition_is_not_language_evidence() -> None:
+    result = {
+        "source_id": "folder:17746061:20853",
+        "title": "2021-n036",
+        "folder_id": "20853",
+        "folder_name": "2021-n036",
+        "account_id": "17746061",
+        "folder_source_id": "folder:17746061:20853",
+        "single_file": True,
+        "files": [
+            {
+                "file_id": "7909890724",
+                "name": (
+                    "Matt Dinniman - [Dungeon Crawler Carl 02] - "
+                    "Carl's Doomsday Scenario (retail) (epub)"
+                ),
+                "size_bytes": 467968,
+            }
+        ],
+    }
+    release = release_from_result(
+        result,
+        resolutions=[
+            resolution(
+                title="Sądny dzień Carla",
+                original_title="Carl's Doomsday Scenario",
+                series="Dungeon Crawler Carl",
+                series_index="2",
+                confidence="possible",
+                matched_by="series-volume",
+            )
+        ],
+        observed_at=datetime.now(UTC),
+    )
+    assert release.details["edition_resolution"]["confidence"] == "possible"
+    assert release.language is None
+    assert "language_basis" not in release.details
+
+
+def test_edition_details_carry_the_polish_description():
+    match = EditionMatch(
+        edition=edition(description="Polski opis książki.", original_title="Kinslayer"),
+        matched_by="original-title",
+    )
+    details = edition_details(match, WORK)
+    assert details["description"] == "Polski opis książki."
+    assert details["language"] == "pl"
