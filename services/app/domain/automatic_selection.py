@@ -532,7 +532,13 @@ async def candidates(db, operation, work, profile, rule, version):
         )
         if is_pack and not problems:
             assessment = assessment.model_copy(update={"identity": "corroborated"})
-        rank = ranking_key(ranked_release, assessment, profile.preferences)
+        rank = ranking_key(
+            ranked_release,
+            assessment,
+            profile.preferences,
+            query_keys=row.query_keys,
+            language=rule["language"] or operation.payload["work"].get("language"),
+        )
         ranked.append(
             (
                 (0 if is_pack and profile.preferences.allows_series_packs else 1, *rank),

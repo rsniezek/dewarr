@@ -98,7 +98,10 @@ async def test_collect_runs_the_english_query_and_every_edition_variant(monkeypa
     )
     plan = {
         "matches": [RESOLUTION],
-        "queries": [{"query": "Bratobójca"}, {"query": "Wojna Lotosowa"}],
+        "queries": [
+            {"key": "edition:title:0", "query": "Bratobójca"},
+            {"key": "edition:series:1", "query": "Wojna Lotosowa"},
+        ],
     }
 
     releases = await chomikuj_connection.collect(
@@ -115,6 +118,8 @@ async def test_collect_runs_the_english_query_and_every_edition_variant(monkeypa
     ]
     assert releases[0].protocol == "direct"
     assert releases[0].details["edition_resolution"]["title"] == "Bratobójca"
+    assert releases[0].details["query_keys"] == ["book", "edition:title:0"]
+    assert releases[1].details["query_keys"] == ["edition:series:1"]
     assert releases[0].language == "pl"
     assert releases[0].size_exact is False
 

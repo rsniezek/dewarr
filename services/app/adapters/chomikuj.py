@@ -254,6 +254,9 @@ def release_from_result(
     for key in ("single_file", "bulk_folder", "folder_source_id"):
         if result.get(key):
             details[key] = result[key]
+    query_keys = result.get("query_keys")
+    if isinstance(query_keys, list) and query_keys:
+        details["query_keys"] = [str(key) for key in query_keys]
     account_name = str(result.get("account_name") or "").strip()
     if account_name:
         # The uploader's page is the reliable public entry point: a folder can

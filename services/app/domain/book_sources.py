@@ -423,12 +423,24 @@ async def update_unit(identifier, source, token, unit, changes, hits=None, gener
                     select(SourceResult).where(SourceResult.operation_id == operation.id)
                 )
             }
-            query_key = payload["sources"].get(unit, {}).get("query_key", "book")
+            default_key = payload["sources"].get(unit, {}).get("query_key", "book")
             for release, reference in hits:
+                # chomikuj runs its Polish edition variants inside one source
+                # unit; keep the per-result provenance instead of tagging all
+                # hits with the unit's catalog-title key.
+                if release.source == "chomikuj":
+                    recorded = release.details.get("query_keys")
+                    keys = (
+                        sorted({str(key) for key in recorded})
+                        if isinstance(recorded, list) and recorded
+                        else [default_key]
+                    )
+                else:
+                    keys = [default_key]
                 key = (release.source, release.indexer_id, release.source_id)
                 if key in existing:
                     row = existing[key]
-                    row.query_keys = sorted(set(row.query_keys) | {query_key})
+                    row.query_keys = sorted(set(row.query_keys) | set(keys))
                     continue
                 db.add(
                     SourceResult(
@@ -439,7 +451,7 @@ async def update_unit(identifier, source, token, unit, changes, hits=None, gener
                         expires_at=datetime.fromisoformat(payload["expires_at"]),
                         encrypted_reference=encrypt_secrets({"link": reference}),
                         release_snapshot=release.model_dump(mode="json"),
-                        query_keys=[query_key],
+                        query_keys=keys,
                     )
                 )
         payload["sources"][unit] = {**payload["sources"].get(unit, {}), **changes}

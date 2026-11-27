@@ -124,12 +124,30 @@ async def _edition_plan(work, medium):
 
 
 def _queries(argument, plan):
-    queries: list[str] = []
-    for value in [argument.get("q")] + [entry.get("query") for entry in plan.get("queries") or []]:
+    """Query text plus the plan keys that produced it, deduped and bounded.
+
+    The same text can be both the catalog title and a Polish edition title
+    (book 1 is "Dungeon Crawler Carl" in both languages). Keep every key so
+    ranking still knows the Polish query matched.
+    """
+
+    queries: dict[str, tuple[str, list[str]]] = {}
+
+    def add(key: str, value) -> None:
         text = " ".join(str(value or "").split())
-        if text and text.casefold() not in {seen.casefold() for seen in queries}:
-            queries.append(text)
-    return queries[:MAX_QUERY_VARIANTS]
+        if not text:
+            return
+        canonical = text.casefold()
+        existing = queries.get(canonical)
+        if existing is None:
+            queries[canonical] = (text, [key])
+        elif key not in existing[1]:
+            existing[1].append(key)
+
+    add("book", argument.get("q"))
+    for entry in plan.get("queries") or []:
+        add(str(entry.get("key") or "edition"), entry.get("query"))
+    return list(queries.values())[:MAX_QUERY_VARIANTS]
 
 
 async def collect(*, endpoint, token, argument, plan=None) -> list[ChomikujRelease]:
@@ -137,10 +155,10 @@ async def collect(*, endpoint, token, argument, plan=None) -> list[ChomikujRelea
 
     medium = argument.get("medium") or "all"
     plan = plan if plan is not None else await _edition_plan(_work(argument), medium)
-    seen: dict[str, dict] = {}
+    seen: dict[str, tuple[dict, list[str]]] = {}
     failure: AdapterError | None = None
     async with ChomikujClient(endpoint, token) as client:
-        for query in _queries(argument, plan):
+        for query, query_keys in _queries(argument, plan):
             try:
                 # No author filter: chomikujd matches it as a substring, and
                 # Polish uploads write "Kristoff Jay" as often as "Jay Kristoff".
@@ -152,12 +170,19 @@ async def collect(*, endpoint, token, argument, plan=None) -> list[ChomikujRelea
                 continue
             for result in results:
                 source_id = str(result.get("source_id") or "")
-                if source_id and source_id not in seen:
-                    seen[source_id] = result
+                if not source_id:
+                    continue
+                existing = seen.get(source_id)
+                if existing is None:
+                    seen[source_id] = (result, list(query_keys))
+                else:
+                    for key in query_keys:
+                        if key not in existing[1]:
+                            existing[1].append(key)
     if not seen and failure is not None:
         raise failure
     return releases_from_results(
-        list(seen.values()),
+        [{**result, "query_keys": keys} for result, keys in seen.values()],
         resolutions=plan.get("matches") or [],
         observed_at=argument.get("observed_at") or datetime.now(UTC),
     )
@@ -216,7 +241,7 @@ async def search(user_id, argument, *, expected_generation):
     return SearchOutcome(
         releases=releases,
         generation=generation,
-        queries=_queries(argument, plan),
+        queries=[query for query, _ in _queries(argument, plan)],
         warnings=list(plan.get("warnings") or []),
     )
 

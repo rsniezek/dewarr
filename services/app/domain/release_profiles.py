@@ -12,6 +12,7 @@ from sqlalchemy.orm import aliased
 
 from app.db.models import AcquisitionDefaults, AcquisitionProfile
 from app.domain import narrators
+from app.domain.catalog_language import catalog_language
 from app.domain.catalog_titles import optional_subtitle_base, parse_title_labels
 from app.domain.indexer_labels import indexer_language, indexer_suffixes, label_language
 from app.domain.narrators import NarratorNames
@@ -767,7 +768,37 @@ def source_popularity(release):
     return count if isinstance(count, int) and not isinstance(count, bool) and count >= 0 else None
 
 
-def ranking_key(release, assessment, preferences):
+def query_priority(query_keys, language):
+    """Prefer the query that is most likely to name the requested edition.
+
+    A Polish request puts results from a Polish-edition title/series query
+    first and the English catalog title last. Other languages keep the
+    catalog title first. Identity and capability still precede this rank.
+    """
+
+    keys = tuple(str(key) for key in query_keys or ())
+    edition = any(key == "edition" or key.startswith("edition:") for key in keys)
+    series = any(key == "series" or key.startswith("series:") for key in keys)
+    book = "book" in keys
+    polish = (catalog_language(language) or "").split("-")[0] == "pl"
+    if polish:
+        if edition:
+            return 0
+        if series:
+            return 1
+        if book:
+            return 2
+        return 1
+    if book:
+        return 0
+    if series:
+        return 1
+    if edition:
+        return 2
+    return 1
+
+
+def ranking_key(release, assessment, preferences, *, query_keys=None, language=None):
     preferred = (
         preferences.audio_formats if release.medium == "audio" else preferences.ebook_formats
     )
@@ -797,10 +828,26 @@ def ranking_key(release, assessment, preferences):
         "seeders": (release.seeders is None, -(release.seeders or 0)),
         "popularity": (popularity is None, -(popularity or 0)),
     }
+    provenance = ()
+    if query_keys is not None:
+        keys = tuple(str(key) for key in query_keys)
+        # Old chomikuj results were all tagged with the unit's "book" key; an
+        # absent details key means the per-query provenance was not recorded.
+        legacy = (
+            release.source == "chomikuj"
+            and keys == ("book",)
+            and not (release.details or {}).get("query_keys")
+        )
+        provenance = (
+            1
+            if legacy
+            else query_priority(keys, language if language is not None else preferences.language),
+        )
     # Identity/capability checks precede preferences; no seed count can rescue a wrong book.
     return (
         bool(assessment.blocked),
         {"corroborated": 0, "possible": 1, "unmatched": 2}[assessment.identity],
+        *provenance,
         *(scores[c] for c in preferences.criteria),
         # Existing three-criterion profiles keep their order; narrator preference
         # breaks remaining ties until the user explicitly moves it earlier.

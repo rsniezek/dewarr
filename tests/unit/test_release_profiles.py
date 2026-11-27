@@ -16,6 +16,7 @@ from app.domain.release_profiles import (
     enforce_inspected_profile,
     enforce_profile,
     overlay_profile,
+    query_priority,
     ranking_key,
     resolve_preferences,
     source_popularity,
@@ -656,3 +657,45 @@ def test_indexer_missing_subtitle_requires_exact_author_title_pair(title, expect
         ).identity
         == expected
     )
+
+
+def test_query_provenance_prefers_polish_edition_queries_for_a_polish_request():
+    assert query_priority(["edition:title:0"], "pl") == 0
+    assert query_priority(["edition:series:1"], "pl") == 0
+    assert query_priority(["series:0"], "pl") == 1
+    assert query_priority(["book"], "pl") == 2
+    assert query_priority(["book"], "en") == 0
+    assert query_priority(["series:0"], "en") == 1
+    assert query_priority(["edition:title:0"], "en") == 2
+    assert query_priority([], "pl") == 1
+
+
+def test_query_provenance_precedes_preferences_but_not_identity():
+    preferences = ReleasePreferences(language="pl")
+    edition_query = candidate(id=1, seeders=0, filetype="MP3")
+    catalog_query = candidate(id=2, seeders=100, filetype="M4B")
+    edition_key = ranking_key(
+        edition_query,
+        assess_release(edition_query, WORK, preferences),
+        preferences,
+        query_keys=["edition:title:0"],
+    )
+    catalog_key = ranking_key(
+        catalog_query,
+        assess_release(catalog_query, WORK, preferences),
+        preferences,
+        query_keys=["book"],
+    )
+    # The Polish-edition result wins even though the catalog result has the
+    # preferred format and more seeders.
+    assert edition_key < catalog_key
+
+    # A possible edition-query result cannot outrank a corroborated catalog one.
+    possible = edition_query.model_copy(update={"title": "Different book"})
+    possible_key = ranking_key(
+        possible,
+        assess_release(possible, WORK, preferences),
+        preferences,
+        query_keys=["edition:title:0"],
+    )
+    assert catalog_key < possible_key

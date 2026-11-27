@@ -171,7 +171,15 @@ async def view(db, user, operation_id):
                 ),
             )
         )
-    ranked.sort(key=lambda item: ranking_key(item.release, item.assessment, preferences))
+    ranked.sort(
+        key=lambda item: ranking_key(
+            item.release,
+            item.assessment,
+            preferences,
+            query_keys=item.query_keys,
+            language=preferences.language or payload["work"].get("language"),
+        )
+    )
     response = BookSearchView(
         id=operation.id,
         work_id=payload["work"]["id"],
