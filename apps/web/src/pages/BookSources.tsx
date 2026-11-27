@@ -449,17 +449,21 @@ function Results({
           </p>
         ))}
       {data.sources.map((source) =>
-        source.key === "chomikuj" &&
-        (source.queries?.length || source.warnings?.length) ? (
+        source.queries?.length || source.warnings?.length ? (
           <div className="source-edition-plan" key={source.key}>
-            <h3>{source.name} queries</h3>
+            <h3>
+              {source.name}{" "}
+              {source.queries?.length ? "queries" : "search notes"}
+            </h3>
             {!!source.queries?.length && (
               <ul>
                 {source.queries.map((query, index) => (
                   <li key={`${query}:${index}`}>
                     <code>{query}</code>{" "}
                     <span className="muted">
-                      {index === 0 ? "catalog title" : "Polish edition lookup"}
+                      {index === 0
+                        ? "catalog title"
+                        : "alternate-language lookup"}
                     </span>
                   </li>
                 ))}
@@ -811,9 +815,11 @@ function Results({
 }
 
 function sourceKey(release: Search["items"][number]["release"]) {
-  return release.source === "prowlarr"
-    ? `prowlarr:${release.indexer_id}`
-    : release.source;
+  if (release.source === "prowlarr") return `prowlarr:${release.indexer_id}`;
+  if (release.source === "direct") {
+    return String(release.details?.source_key || "direct");
+  }
+  return release.source;
 }
 
 function sourceName(release: Search["items"][number]["release"]) {
@@ -824,8 +830,8 @@ function sourceName(release: Search["items"][number]["release"]) {
       return "AudiobookBay";
     case "slskd":
       return "Soulseek";
-    case "chomikuj":
-      return "chomikuj.pl";
+    case "direct":
+      return String(release.details?.provider || "Direct sidecar");
     default:
       return `${release.indexer_name || "Prowlarr"} (indexer ${release.indexer_id})`;
   }

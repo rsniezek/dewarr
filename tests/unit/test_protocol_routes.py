@@ -15,12 +15,12 @@ def test_client_protocol_follows_the_download_kind():
     assert client_protocol("sabnzbd") == "nzb"
     assert client_protocol("nzbget") == "nzb"
     assert client_protocol("slskd") == "soulseek"
-    assert client_protocol("chomikuj") == "direct"
+    assert client_protocol("direct") == "direct"
     assert client_protocol("other") is None
 
 
 def test_direct_kinds_are_transfer_kinds():
-    assert DIRECT_KINDS == {"chomikuj"}
+    assert DIRECT_KINDS == {"direct"}
     assert DIRECT_KINDS <= TRANSFER_KINDS
 
 

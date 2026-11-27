@@ -6,6 +6,14 @@ folder the worker can read. Torrent and Usenet sources use their respective defa
 client; Soulseek uses slskd. A sole enabled client of a type is the automatic default.
 With multiple clients of the same type, choose the default in Settings → Download clients.
 
+A **Direct sidecar** is a generic client kind: dewarr sends a frozen file list to an
+HTTP/JSON service that owns the provider account and performs the transfer, then
+observes progress and verifies the completed files. The sidecar identifies itself
+through `GET /capabilities`; dewarr stores only its endpoint and an optional bearer
+token. The versioned contract and migration rules are in
+[`direct-sidecar-contract.md`](direct-sidecar-contract.md). The same source row makes
+the sidecar searchable, so provider-specific search and download stay outside dewarr.
+
 To disable any client, choose **Edit downloader**, clear **Enabled**, and save.
 Dewarr retains its address, credentials, category, and folder mappings, but excludes
 it from new download choices and stops queued transfers from being submitted.

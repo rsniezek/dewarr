@@ -51,6 +51,11 @@ class ResponseTooLarge(AdapterError):
 
 class Capabilities(BaseModel):
     version: str | None = None
+    # Sidecars identify themselves; Dewarr never hardcodes a provider name.
+    provider: str | None = None
+    contract: str | None = None
+    roles: set[str] = Field(default_factory=set)
+    languages: list[str] = Field(default_factory=list)
     operations: set[str] = Field(default_factory=set)
     protocols: set[str] = Field(default_factory=set)
     limitations: list[str] = Field(default_factory=list)

@@ -42,15 +42,19 @@ class Settings(BaseSettings):
     db_pool_size: int = 5
     hardcover_url: str = "https://api.hardcover.app"
     openlibrary_url: str = "https://openlibrary.org"
-    # Lubimy Czytać ("Polish Goodreads") ABS metadata provider. When set, the
-    # chomikuj source resolves Polish editions before searching (optional: the
-    # provider scrapes, so the lookup is cached and fail-open).
+    # Legacy single alternate-language ABS metadata provider. Prefer
+    # BOOK_CUSTOM_METADATA_PROVIDERS for named providers with languages.
     lubimyczytac_url: str = ""
     lubimyczytac_token: SecretStr = SecretStr("")
     audible_region: str = "us"
     metadata_proxy_url: SecretStr | None = None
+    # Legacy single Audiobookshelf-compatible provider.
     custom_metadata_url: str | None = None
     custom_metadata_token: SecretStr | None = None
+    # Additional named ABS-compatible providers. Each entry:
+    # {"id": "lc", "name": "...", "url": "...", "token": "...",
+    #  "role": "supplemental", "languages": ["pl"]}
+    custom_metadata_providers: list[dict] = Field(default_factory=list)
     nyt_api_key: SecretStr | None = None
     plex_api_origin: str = "https://plex.tv"
     plex_auth_origin: str = "https://app.plex.tv"
@@ -77,6 +81,16 @@ class Settings(BaseSettings):
         from app.adapters.http import configured_url
 
         return configured_url(value) if value else None
+
+    @field_validator("custom_metadata_providers")
+    @classmethod
+    def validate_custom_metadata_providers(cls, values):
+        from app.domain.metadata_providers import CustomMetadataProvider
+
+        providers = [CustomMetadataProvider.model_validate(value) for value in values]
+        if len({provider.id for provider in providers}) != len(providers):
+            raise ValueError("Custom metadata provider ids must be unique")
+        return values
 
     @field_validator("metadata_proxy_url")
     @classmethod

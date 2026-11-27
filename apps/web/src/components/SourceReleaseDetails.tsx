@@ -16,8 +16,7 @@ import {
 
 type Item = components["schemas"]["BookSearchView"]["items"][number];
 export function ReleaseTags({ release }: { release: Item["release"] }) {
-  const edition =
-    release.source === "chomikuj" ? editionResolution(release.details) : null;
+  const edition = editionResolution(release.details);
   const confirmedEdition =
     edition?.confidence === "corroborated" &&
     (edition.release_match === "title" ||
@@ -37,20 +36,19 @@ export function ReleaseTags({ release }: { release: Item["release"] }) {
       {confirmedEdition && (
         <span
           className="release-tag edition"
-          title={`Polish edition ${editionLabel(confirmedEdition)}`}
+          title={`translated edition ${editionLabel(confirmedEdition)}`}
         >
-          PL edition
+          Edition
         </span>
       )}
-      {release.source === "chomikuj" &&
-        release.details?.single_file === true && (
-          <span
-            className="release-tag"
-            title="Only this matching file is downloaded"
-          >
-            Single file
-          </span>
-        )}
+      {release.source === "direct" && release.details?.single_file === true && (
+        <span
+          className="release-tag"
+          title="Only this matching file is downloaded"
+        >
+          Single file
+        </span>
+      )}
     </span>
   );
 }
@@ -92,15 +90,12 @@ export default function SourceReleaseDetails({
   });
   const folderUrl = useQuery({
     queryKey: [
-      "chomikuj-folder-url",
+      "direct-folder-url",
       searchId,
       item.id,
       folderSourceId || original.source_id,
     ],
-    enabled:
-      original.source === "chomikuj" &&
-      (original.source_id.startsWith("folder:") || Boolean(folderSourceId)) &&
-      Boolean(original.folder_id),
+    enabled: original.source === "direct" && item.current_connection,
     queryFn: async () =>
       result(
         await api.GET(
@@ -117,29 +112,26 @@ export default function SourceReleaseDetails({
   });
   const release = detail.data || original;
   const mam = release.source === "mam" ? release : null;
-  const chomikuj = release.source === "chomikuj" ? release : null;
-  const chomikujFiles = chomikuj?.files ?? [];
-  const chomikujWebUrl =
-    typeof chomikuj?.details?.web_url === "string"
-      ? chomikuj.details.web_url
+  const direct = release.source === "direct" ? release : null;
+  const directFiles = direct?.files ?? [];
+  const directWebUrl =
+    typeof direct?.details?.web_url === "string" ? direct.details.web_url : "";
+  const directUploader =
+    typeof direct?.details?.account_name === "string"
+      ? direct.details.account_name
       : "";
-  const chomikujUploader =
-    typeof chomikuj?.details?.account_name === "string"
-      ? chomikuj.details.account_name
-      : "";
-  const chomikujFolderUrl = folderUrl.data?.web_url || "";
-  const chomikujPath = folderUrl.data?.path?.join(" / ") || "";
-  // "Media info" is MAM metadata; chomikuj folders have no such block, and an
+  const directFolderUrl = folderUrl.data?.web_url || "";
+  const directPath = folderUrl.data?.path?.join(" / ") || "";
+  // "Media info" is MAM metadata; direct folders have no such block, and an
   // always-empty tab made the dialog look broken. Show the file list instead.
   const tabs = ["Description", ...(mam ? ["Media info"] : []), "Details"];
   const activeTab = tabs.includes(tab) ? tab : tabs[0];
-  const edition =
-    release.source === "chomikuj" ? editionResolution(release.details) : null;
+  const edition = editionResolution(release.details);
   const authorBasis =
     release.details?.author_basis === "release_title"
       ? "from release name"
       : release.details?.author_basis === "edition_resolution"
-        ? "from the resolved Polish edition"
+        ? "from the resolved translated edition"
         : "";
   return (
     <BookDialog
@@ -152,8 +144,8 @@ export default function SourceReleaseDetails({
           <span className="eyebrow">
             {release.source === "mam"
               ? "MAM"
-              : release.source === "chomikuj"
-                ? "CHOMIKUJ.PL"
+              : release.source === "direct"
+                ? (release.provider || "DIRECT SIDECAR").toUpperCase()
                 : release.source}{" "}
             · Rank {rank + 1}
           </span>
@@ -170,8 +162,8 @@ export default function SourceReleaseDetails({
             (edition.release_match === "title" ||
               edition.release_match === "isbn" ||
               edition.release_match === "asin")
-              ? "Polish edition"
-              : "Possible Polish edition"}{" "}
+              ? `${(edition.language || "translated").toUpperCase()} edition`
+              : `Possible ${(edition.language || "translated").toUpperCase()} edition`}{" "}
             {editionLabel(edition)}
             {edition.matched_by
               ? ` · matched by ${matchBasisLabel(edition.matched_by)}`
@@ -247,13 +239,13 @@ export default function SourceReleaseDetails({
               View on MAM <ExternalLink size={14} />
             </a>
           )}
-          {chomikuj && chomikujFolderUrl ? (
-            <a href={chomikujFolderUrl} target="_blank" rel="noreferrer">
-              Open folder on chomikuj.pl <ExternalLink size={14} />
+          {direct && directFolderUrl ? (
+            <a href={directFolderUrl} target="_blank" rel="noreferrer">
+              Open folder on the source <ExternalLink size={14} />
             </a>
-          ) : chomikuj && chomikujWebUrl ? (
-            <a href={chomikujWebUrl} target="_blank" rel="noreferrer">
-              Open uploader on chomikuj.pl <ExternalLink size={14} />
+          ) : direct && directWebUrl ? (
+            <a href={directWebUrl} target="_blank" rel="noreferrer">
+              Open provider page <ExternalLink size={14} />
             </a>
           ) : null}
         </div>
@@ -351,7 +343,7 @@ export default function SourceReleaseDetails({
                   Language: release.language || "Not supplied",
                   ...(edition
                     ? {
-                        "Polish title": edition.title || "Not supplied",
+                        "Translated title": edition.title || "Not supplied",
                         "Original title":
                           edition.original_title || "Not supplied",
                         "Matched by": edition.matched_by
@@ -393,14 +385,14 @@ export default function SourceReleaseDetails({
                           .join(", "),
                       }
                     : {}),
-                  ...(chomikuj
+                  ...(direct
                     ? {
-                        Folder: chomikuj.folder_name || "Not supplied",
-                        Uploader: chomikujUploader || "Not supplied",
-                        "Source ID": chomikuj.source_id,
-                        ...(chomikujPath ? { Path: chomikujPath } : {}),
-                        Files: chomikujFiles.length
-                          ? `${chomikujFiles.length.toLocaleString()} listed`
+                        Folder: direct.folder_name || "Not supplied",
+                        Provider: directUploader || "Not supplied",
+                        "Source ID": direct.source_id,
+                        ...(directPath ? { Path: directPath } : {}),
+                        Files: directFiles.length
+                          ? `${directFiles.length.toLocaleString()} listed`
                           : "None listed",
                       }
                     : {}),
@@ -411,13 +403,13 @@ export default function SourceReleaseDetails({
                   </div>
                 ))}
               </dl>
-              {chomikuj && (
+              {direct && (
                 <div className="release-contents">
                   <h3>Contents</h3>
-                  {chomikujFiles.length ? (
+                  {directFiles.length ? (
                     <>
                       <ul className="release-files">
-                        {chomikujFiles.slice(0, 100).map((file) => (
+                        {directFiles.slice(0, 100).map((file) => (
                           <li key={file.file_id}>
                             <span>{file.name}</span>
                             <span className="release-file-size">
@@ -426,18 +418,18 @@ export default function SourceReleaseDetails({
                           </li>
                         ))}
                       </ul>
-                      {chomikujFiles.length > 100 && (
+                      {directFiles.length > 100 && (
                         <p className="muted">
-                          Showing 100 of {chomikujFiles.length.toLocaleString()}{" "}
+                          Showing 100 of {directFiles.length.toLocaleString()}{" "}
                           listed files.
                         </p>
                       )}
                       <p className="muted">
-                        {chomikuj.details?.single_file === true
+                        {direct.details?.single_file === true
                           ? "Only the matching file listed here is downloaded; the folder may contain more."
                           : "Only the matching files listed here are downloaded; the folder may contain more."}
                       </p>
-                      {!chomikuj.size_exact && (
+                      {!direct.size_exact && (
                         <p className="muted">
                           Search listing sizes are KB-rounded; the exact file
                           list and sizes are fetched before download.

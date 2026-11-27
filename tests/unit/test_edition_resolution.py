@@ -110,12 +110,13 @@ async def test_plan_returns_polish_queries_and_resolution_evidence() -> None:
         "query": "Bratobójca",
         "evidence": [
             {
-                "provider": "lubimyczytac",
+                "provider": "custom",
                 "kind": "title",
                 "external_id": None,
                 "matched_by": "original-title",
             }
         ],
+        "language": "pl",
     }
     assert [query["query"] for query in result["queries"]] == ["Bratobójca", "Wojna Lotosowa"]
     assert catalog.calls == [("Kinslayer", "Jay Kristoff")]
@@ -148,7 +149,7 @@ async def test_plan_fails_open_with_an_author_query_and_a_warning() -> None:
 async def test_plan_warns_when_nothing_can_be_corroborated() -> None:
     result = await plan(FakeCatalog([edition(original_title=None, isbn=None)]), WORK)
     assert result["matches"] == []
-    assert "No Polish edition could be corroborated" in result["warnings"][0]
+    assert "No alternate-language edition could be corroborated" in result["warnings"][0]
 
 
 def chomikuj_release(resolution: dict | None = None) -> ChomikujRelease:
@@ -211,9 +212,9 @@ def test_a_corroborated_edition_is_accepted_and_explained() -> None:
     assessment = assess_release(chomikuj_release(resolution()), WORK, ReleasePreferences())
     assert assessment.identity == "corroborated"
     assert not assessment.blocked
-    assert any("Resolved to the Polish edition" in line for line in assessment.explanation)
+    assert any("Resolved to the edition" in line for line in assessment.explanation)
     assert any("Confirm the source folder" in line for line in assessment.review)
-    assert "Language taken from the resolved Polish edition" in assessment.explanation
+    assert "Language taken from the resolved edition (PL)" in assessment.explanation
 
 
 def test_a_shared_series_only_reaches_possible() -> None:
@@ -270,7 +271,7 @@ def test_search_results_become_releases_with_the_resolution_attached() -> None:
     assert release.details["edition_resolution"]["title"] == "Bratobójca"
     assert release.details["language_basis"] == "edition_resolution"
     assert release.size_exact is False
-    assert "KB-rounded" in (release.limitation or "")
+    assert "estimates" in (release.limitation or "")
 
     unmatched = release_from_result(result, observed_at=datetime.now(UTC))
     assert "edition_resolution" not in unmatched.details
@@ -337,11 +338,18 @@ def test_an_explicit_other_volume_blocks_a_same_title_edition() -> None:
     assert "edition_resolution" not in release.details
 
 
-def test_the_chomikuj_release_type_is_registered() -> None:
-    assert RELEASE_TYPES["chomikuj"] is ChomikujRelease
-    assert SOURCE_NAMES["chomikuj"] == "chomikuj.pl"
+def test_the_direct_release_type_is_registered() -> None:
+    from app.adapters.direct import DirectRelease
+
+    assert RELEASE_TYPES["direct"] is DirectRelease
+    assert SOURCE_NAMES["direct"] == "Direct sidecar"
     snapshot = chomikuj_release(resolution()).model_dump(mode="json")
-    assert release_value("chomikuj", snapshot).title == "Wojna Lotosowa"
+    assert release_value("direct", snapshot).title == "Wojna Lotosowa"
+    # Legacy stored snapshots keep their provider key but normalize on read.
+    legacy = {**snapshot, "source": "chomikuj", "provider": "chomikuj"}
+    parsed = release_value("chomikuj", legacy)
+    assert parsed.source == "direct"
+    assert parsed.provider == "chomikuj"
 
 
 @pytest.mark.parametrize("confidence", ["corroborated", "possible"])

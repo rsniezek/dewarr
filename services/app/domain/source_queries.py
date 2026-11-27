@@ -96,10 +96,32 @@ def same_scope(left, right):
     return scope(left) == scope(right)
 
 
-async def plan(db, user, work, query, enabled):
+async def plan(db, user, work, query, enabled, *, medium: str = "all"):
     queries = [{"key": "book", "kind": "book", "query": query, "evidence": []}]
+    # Alternate-language terms are shared by every source that can answer for
+    # them. They are independent of the "search series names" preference: a
+    # translated edition is a different title and would otherwise be invisible.
+    from app.domain import edition_queries
+
+    editions = await edition_queries.plan(
+        {
+            "title": work.title,
+            "authors": list(work.authors or []),
+            "identifiers": await edition_identifiers(db, work, medium),
+            "series": [],
+        },
+        medium,
+    )
+    queries.extend(editions.get("queries") or [])
+    warnings = list(editions.get("warnings") or [])
     if not enabled:
-        return {"queries": queries, "warnings": []}
+        return {
+            "queries": queries,
+            "warnings": warnings,
+            "editions": editions.get("matches") or [],
+            "edition_providers": editions.get("providers") or [],
+            "edition_languages": editions.get("languages") or [],
+        }
     sources = list(
         await db.scalars(
             select(WorkMetadataSource)
@@ -131,7 +153,7 @@ async def plan(db, user, work, query, enabled):
             .limit(MAX_CATALOG_SOURCES + 1)
         )
     ).all()
-    warnings, candidates = [], []
+    warnings, candidates = list(warnings), []
     if len(sources) > MAX_CATALOG_SOURCES or len(catalogs) > MAX_CATALOG_SOURCES:
         warnings.append("Series search evidence is limited to 50 catalog records per source type")
     for catalog, member in catalogs[:MAX_CATALOG_SOURCES]:
@@ -187,4 +209,10 @@ async def plan(db, user, work, query, enabled):
         warnings.append("Searching at most 3 known series names; use a custom query for others")
     for index, (_, item) in enumerate(sorted(names.items())[:MAX_SERIES_QUERIES]):
         queries.append({"key": f"series:{index}", "kind": "series", **item})
-    return {"queries": queries, "warnings": list(dict.fromkeys(warnings))}
+    return {
+        "queries": queries,
+        "warnings": list(dict.fromkeys(warnings)),
+        "editions": editions.get("matches") or [],
+        "edition_providers": editions.get("providers") or [],
+        "edition_languages": editions.get("languages") or [],
+    }

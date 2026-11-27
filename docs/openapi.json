@@ -10729,13 +10729,6 @@
             "in": "query",
             "required": false,
             "schema": {
-              "enum": [
-                "automatic",
-                "hardcover",
-                "openlibrary",
-                "audible",
-                "custom"
-              ],
               "type": "string",
               "default": "automatic",
               "title": "Provider"
@@ -10791,12 +10784,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "enum": [
-                "hardcover",
-                "openlibrary",
-                "audible",
-                "custom"
-              ],
               "type": "string",
               "title": "Provider"
             }
@@ -10944,12 +10931,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "enum": [
-                "hardcover",
-                "openlibrary",
-                "audible",
-                "custom"
-              ],
               "type": "string",
               "title": "Provider"
             }
@@ -16044,9 +16025,9 @@
         "tags": [
           "book-sources"
         ],
-        "summary": "Chomikuj Folder Url",
-        "description": "Resolve the chomikuj.pl web directory for a saved folder result.",
-        "operationId": "chomikuj_folder_url_api_source_searches__search_id__results__result_id__folder_url_get",
+        "summary": "Direct Folder Url",
+        "description": "Resolve a direct sidecar's public folder location, when it has one.",
+        "operationId": "direct_folder_url_api_source_searches__search_id__results__result_id__folder_url_get",
         "parameters": [
           {
             "name": "search_id",
@@ -16075,7 +16056,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChomikujFolderUrlView"
+                  "$ref": "#/components/schemas/DirectFolderUrlView"
                 }
               }
             }
@@ -20991,12 +20972,6 @@
           },
           "provider": {
             "type": "string",
-            "enum": [
-              "hardcover",
-              "openlibrary",
-              "audible",
-              "custom"
-            ],
             "title": "Provider"
           },
           "external_id": {
@@ -21791,274 +21766,6 @@
           "items"
         ],
         "title": "ChoicePage"
-      },
-      "ChomikujFile": {
-        "properties": {
-          "file_id": {
-            "type": "string",
-            "title": "File Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "size_bytes": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Size Bytes"
-          }
-        },
-        "type": "object",
-        "required": [
-          "file_id",
-          "name",
-          "size_bytes"
-        ],
-        "title": "ChomikujFile"
-      },
-      "ChomikujFolderUrlView": {
-        "properties": {
-          "source_id": {
-            "type": "string",
-            "title": "Source Id"
-          },
-          "account_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Name"
-          },
-          "path": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Path"
-          },
-          "web_url": {
-            "type": "string",
-            "title": "Web Url"
-          }
-        },
-        "type": "object",
-        "required": [
-          "source_id",
-          "web_url"
-        ],
-        "title": "ChomikujFolderUrlView"
-      },
-      "ChomikujRelease": {
-        "properties": {
-          "source": {
-            "type": "string",
-            "const": "chomikuj",
-            "title": "Source",
-            "default": "chomikuj"
-          },
-          "source_id": {
-            "type": "string",
-            "title": "Source Id"
-          },
-          "indexer_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Indexer Id"
-          },
-          "raw_title": {
-            "type": "string",
-            "title": "Raw Title"
-          },
-          "medium": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "ebook",
-                  "audio"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Medium"
-          },
-          "authors": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Authors"
-          },
-          "narrators": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Narrators"
-          },
-          "language": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Language"
-          },
-          "formats": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Formats"
-          },
-          "size_bytes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size Bytes"
-          },
-          "seeders": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seeders"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "coverage": {
-            "items": {
-              "$ref": "#/components/schemas/CoverageClaim"
-            },
-            "type": "array",
-            "title": "Coverage"
-          },
-          "protocol": {
-            "type": "string",
-            "const": "direct",
-            "title": "Protocol",
-            "default": "direct"
-          },
-          "details": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Details"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "observed_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Observed At"
-          },
-          "folder_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Folder Id"
-          },
-          "folder_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Folder Name"
-          },
-          "account_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Id"
-          },
-          "files": {
-            "items": {
-              "$ref": "#/components/schemas/ChomikujFile"
-            },
-            "type": "array",
-            "title": "Files"
-          },
-          "size_exact": {
-            "type": "boolean",
-            "title": "Size Exact",
-            "default": false
-          },
-          "acquisition_supported": {
-            "type": "boolean",
-            "title": "Acquisition Supported",
-            "default": true
-          },
-          "limitation": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Limitation"
-          }
-        },
-        "type": "object",
-        "required": [
-          "source_id",
-          "raw_title",
-          "title",
-          "observed_at"
-        ],
-        "title": "ChomikujRelease",
-        "description": "One chomikuj folder (or single file) as a source observation."
       },
       "ClaimInput": {
         "properties": {
@@ -24418,6 +24125,36 @@
         ],
         "title": "CurationReceipt"
       },
+      "CustomProviderView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Languages"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "role"
+        ],
+        "title": "CustomProviderView"
+      },
       "DecisionInput": {
         "properties": {
           "status": {
@@ -24854,6 +24591,285 @@
           "server_kind"
         ],
         "title": "DestinationView"
+      },
+      "DirectFile": {
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "File Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Size Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file_id",
+          "name",
+          "size_bytes"
+        ],
+        "title": "DirectFile"
+      },
+      "DirectFolderUrlView": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "web_url": {
+            "type": "string",
+            "title": "Web Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "web_url"
+        ],
+        "title": "DirectFolderUrlView"
+      },
+      "DirectRelease": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "const": "direct",
+            "title": "Source",
+            "default": "direct"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "indexer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indexer Id"
+          },
+          "raw_title": {
+            "type": "string",
+            "title": "Raw Title"
+          },
+          "medium": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ebook",
+                  "audio"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Medium"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Authors"
+          },
+          "narrators": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Narrators"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "formats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Formats"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "seeders": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seeders"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "coverage": {
+            "items": {
+              "$ref": "#/components/schemas/CoverageClaim"
+            },
+            "type": "array",
+            "title": "Coverage"
+          },
+          "protocol": {
+            "type": "string",
+            "const": "direct",
+            "title": "Protocol",
+            "default": "direct"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Provider",
+            "default": "direct"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observed At"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
+          "folder_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Name"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DirectFile"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "size_exact": {
+            "type": "boolean",
+            "title": "Size Exact",
+            "default": false
+          },
+          "acquisition_supported": {
+            "type": "boolean",
+            "title": "Acquisition Supported",
+            "default": true
+          },
+          "limitation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limitation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "raw_title",
+          "title",
+          "observed_at"
+        ],
+        "title": "DirectRelease",
+        "description": "One sidecar folder (or single file) as a source observation."
       },
       "DiscoverInput": {
         "properties": {
@@ -25680,7 +25696,7 @@
               "deluge",
               "sabnzbd",
               "nzbget",
-              "chomikuj"
+              "direct"
             ],
             "title": "Kind",
             "default": "qbittorrent"
@@ -25853,7 +25869,7 @@
               "sabnzbd",
               "nzbget",
               "slskd",
-              "chomikuj"
+              "direct"
             ],
             "title": "Kind"
           },
@@ -31615,6 +31631,13 @@
             "type": "boolean",
             "title": "Custom Metadata"
           },
+          "custom_providers": {
+            "items": {
+              "$ref": "#/components/schemas/CustomProviderView"
+            },
+            "type": "array",
+            "title": "Custom Providers"
+          },
           "audible_region": {
             "type": "string",
             "title": "Audible Region"
@@ -31666,10 +31689,6 @@
         "properties": {
           "primary": {
             "type": "string",
-            "enum": [
-              "hardcover",
-              "openlibrary"
-            ],
             "title": "Primary",
             "default": "hardcover"
           },
@@ -31744,12 +31763,6 @@
         "properties": {
           "provider": {
             "type": "string",
-            "enum": [
-              "hardcover",
-              "openlibrary",
-              "audible",
-              "custom"
-            ],
             "title": "Provider"
           },
           "items": {
@@ -34748,6 +34761,18 @@
             ],
             "title": "Usenet Downloader Id"
           },
+          "direct_downloader_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direct Downloader Id"
+          },
           "ebook_destination_id": {
             "anyOf": [
               {
@@ -35363,6 +35388,17 @@
             },
             "type": "array",
             "title": "Categories"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
           },
           "native_mam": {
             "type": "boolean",
@@ -36029,7 +36065,7 @@
                 "$ref": "#/components/schemas/SlskdRelease"
               },
               {
-                "$ref": "#/components/schemas/ChomikujRelease"
+                "$ref": "#/components/schemas/DirectRelease"
               }
             ],
             "title": "Release",
@@ -36037,7 +36073,7 @@
               "propertyName": "source",
               "mapping": {
                 "audiobookbay": "#/components/schemas/ABBRelease",
-                "chomikuj": "#/components/schemas/ChomikujRelease",
+                "direct": "#/components/schemas/DirectRelease",
                 "mam": "#/components/schemas/MAMRelease",
                 "prowlarr": "#/components/schemas/ProwlarrRelease",
                 "slskd": "#/components/schemas/SlskdRelease"
@@ -37763,6 +37799,18 @@
             ],
             "title": "Usenet Downloader Id"
           },
+          "direct_downloader_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direct Downloader Id"
+          },
           "ebook_destination_id": {
             "anyOf": [
               {
@@ -39452,6 +39500,17 @@
             "type": "string",
             "title": "Query"
           },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/SearchQueryEvidence"
@@ -39478,6 +39537,17 @@
           "name": {
             "type": "string",
             "title": "Name"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
           },
           "state": {
             "type": "string",
@@ -41543,7 +41613,7 @@
                 "$ref": "#/components/schemas/SlskdRelease"
               },
               {
-                "$ref": "#/components/schemas/ChomikujRelease"
+                "$ref": "#/components/schemas/DirectRelease"
               }
             ],
             "title": "Release",
@@ -41551,7 +41621,7 @@
               "propertyName": "source",
               "mapping": {
                 "audiobookbay": "#/components/schemas/ABBRelease",
-                "chomikuj": "#/components/schemas/ChomikujRelease",
+                "direct": "#/components/schemas/DirectRelease",
                 "mam": "#/components/schemas/MAMRelease",
                 "prowlarr": "#/components/schemas/ProwlarrRelease",
                 "slskd": "#/components/schemas/SlskdRelease"
@@ -41962,12 +42032,6 @@
           },
           "provider": {
             "type": "string",
-            "enum": [
-              "hardcover",
-              "openlibrary",
-              "audible",
-              "custom"
-            ],
             "title": "Provider"
           },
           "external_id": {
@@ -44144,12 +44208,6 @@
         "properties": {
           "provider": {
             "type": "string",
-            "enum": [
-              "hardcover",
-              "openlibrary",
-              "audible",
-              "custom"
-            ],
             "title": "Provider"
           },
           "external_id": {

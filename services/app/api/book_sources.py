@@ -37,6 +37,7 @@ router = APIRouter(tags=["book-sources"])
 class SearchSourceView(BaseModel):
     key: str
     name: str
+    source_type: str | None = None
     state: str
     count: int = 0
     message: str
@@ -44,7 +45,7 @@ class SearchSourceView(BaseModel):
     observed_at: datetime | None = None
     query: str | None = None
     # Evidence of what the worker actually asked the source. Most sources ask
-    # one query; chomikuj also asks the Polish edition variants it resolved.
+    # one query; a direct sidecar also asks the edition variants it can answer.
     queries: list[str] = Field(default_factory=list)
     # Reasons a source could not do its full job, shown next to its results.
     warnings: list[str] = Field(default_factory=list)
@@ -63,6 +64,7 @@ class SearchQueryView(BaseModel):
     key: str
     kind: str
     query: str
+    language: str | None = None
     evidence: list[SearchQueryEvidence]
 
 
@@ -71,7 +73,7 @@ class SearchQueryPlan(BaseModel):
     warnings: list[str]
 
 
-class ChomikujFolderUrlView(BaseModel):
+class DirectFolderUrlView(BaseModel):
     source_id: str
     account_name: str | None = None
     path: list[str] = Field(default_factory=list)
@@ -310,6 +312,14 @@ async def inspect(
             raise HTTPException(
                 403, "This account can request books, but a download needs approval"
             )
+    release = parse_release(row.source_key, row.release_snapshot)
+    if getattr(release, "protocol", None) == "direct":
+        from app.domain.direct_connection import persist_manifest
+
+        identifier, _fresh = await persist_manifest(
+            user.id, row.source_key, release, row.source_generation
+        )
+        return await artifact_view(db, identifier, user.id)
     if row.source_key == "audiobookbay":
         return await resolve_abb(result_id, user, db)
     if row.source_key == "prowlarr":
@@ -356,22 +366,19 @@ async def download_release(
 
 @router.get(
     "/source-searches/{search_id}/results/{result_id}/folder-url",
-    response_model=ChomikujFolderUrlView,
+    response_model=DirectFolderUrlView,
 )
-async def chomikuj_folder_url(search_id: UUID, result_id: UUID, user: Member, db: Database):
-    """Resolve the chomikuj.pl web directory for a saved folder result."""
-    from app.domain import chomikuj_connection
+async def direct_folder_url(search_id: UUID, result_id: UUID, user: Member, db: Database):
+    """Resolve a direct sidecar's public folder location, when it has one."""
+    from app.domain import direct_connection
 
     row = await db.get(SourceResult, result_id)
-    if (
-        not row
-        or row.owner_id != user.id
-        or row.operation_id != search_id
-        or row.source_key != "chomikuj"
-    ):
+    if not row or row.owner_id != user.id or row.operation_id != search_id:
         raise HTTPException(404, "Source release not found")
-    release = parse_release("chomikuj", row.release_snapshot)
-    return await chomikuj_connection.folder_url(user.id, release)
+    release = parse_release(row.source_key, row.release_snapshot)
+    if getattr(release, "protocol", None) != "direct":
+        raise HTTPException(404, "Source release not found")
+    return await direct_connection.folder_url(user.id, row.source_key, release)
 
 
 @router.get(

@@ -49,6 +49,7 @@ class ReleasePreferences(ScopePreferences):
     downloader_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     torrent_downloader_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     usenet_downloader_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    direct_downloader_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     ebook_destination_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     audio_destination_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     allow_unknown_seeders: bool = Field(default=False, exclude_if=lambda value: not value)
@@ -124,8 +125,15 @@ class ReleasePreferences(ScopePreferences):
     @field_validator("source_order")
     @classmethod
     def sources(cls, values):
+        # Legacy profile snapshots named the one direct source by its old
+        # provider key. Profiles now rank the generic protocol name.
+        values = ["direct" if value == "chomikuj" else value for value in values]
         if len(set(values)) != len(values) or any(
-            not re.fullmatch(r"mam|audiobookbay|slskd|prowlarr(?::[1-9][0-9]{0,9})?", v)
+            not re.fullmatch(
+                r"mam|audiobookbay|slskd|direct(?::[a-z0-9_-]{1,40})?"
+                r"|prowlarr(?::[1-9][0-9]{0,9})?",
+                v,
+            )
             for v in values
         ):
             raise ValueError("Use distinct source names or Prowlarr indexer references")
@@ -152,6 +160,7 @@ class PreferenceOverrides(ReleasePreferences):
             "downloader_id",
             "torrent_downloader_id",
             "usenet_downloader_id",
+            "direct_downloader_id",
             "ebook_destination_id",
             "audio_destination_id",
             "series_scope",
@@ -493,14 +502,14 @@ def indexer_title_authors(release, work):
     return sorted(matched)
 
 
-def chomikuj_title_authors(release, work):
-    """Author credits written into chomikuj folder/file names, for display only.
+def upload_title_authors(release, work):
+    """Author credits written into uploader folder/file names, for display only.
 
-    chomikuj has no metadata fields, so uploaders write the credit into the
-    names ("Jay Kristoff - Title", "Title - Jay Kristoff", "Kristoff Jay -
-    Title"). That is useful evidence for the details dialog, but it is not a work identity claim: a
-    translated title still needs an edition resolution. This helper is
-    deliberately not called from ``assess_release``.
+    A direct source has no metadata fields, so uploaders write the credit into
+    the names ("Jay Kristoff - Title", "Title - Jay Kristoff", "Kristoff Jay -
+    Title"). That is useful evidence for the details dialog, but it is not a
+    work identity claim: a translated title still needs an edition resolution.
+    This helper is deliberately not called from ``assess_release``.
     """
     candidates = [getattr(release, "title", ""), getattr(release, "folder_name", "")]
     candidates.extend(getattr(item, "name", "") for item in getattr(release, "files", []) or [])
@@ -526,6 +535,12 @@ def chomikuj_title_authors(release, work):
     return [author for author in work["authors"] if author in matched]
 
 
+def chomikuj_title_authors(release, work):
+    """Deprecated alias for :func:`upload_title_authors`."""
+
+    return upload_title_authors(release, work)
+
+
 def display_release(release, work):
     """A copy carrying display-only credits for the release dialog.
 
@@ -534,15 +549,14 @@ def display_release(release, work):
     judges the saved source facts on their own.
     """
     authors = (
-        chomikuj_title_authors(release, work)
-        if release.source == "chomikuj"
+        upload_title_authors(release, work)
+        if release.protocol == "direct"
         else indexer_title_authors(release, work)
     )
     basis = "release_title" if authors else None
     resolution = (release.details or {}).get("edition_resolution")
     if (
         not authors
-        and release.source == "chomikuj"
         and isinstance(resolution, dict)
         and resolution.get("confidence") == "corroborated"
     ):
@@ -614,9 +628,9 @@ def assess_release(release, work, preferences, medium="all"):
     known = set().union(*(identifier_values(value) for value in work.get("identifiers") or []))
     same_edition = bool(known & identifier_values(getattr(release, "isbn", None)))
     parsed_authors = indexer_title_authors(release, work)
-    # A translated title is a different title. A Polish edition therefore has to
-    # arrive with explicit evidence: the resolver recorded which Lubimy Czytać
-    # edition it is (and how it linked it: original title, ISBN/ASIN, shared
+    # A translated title is a different title. A translated edition therefore
+    # has to arrive with explicit evidence: the resolver recorded which edition
+    # it is (and how it linked it: original title, ISBN/ASIN, shared
     # series+volume). Without that, the release is judged on its own title only.
     resolution = release.details.get("edition_resolution") or {}
     if not isinstance(resolution, dict):
@@ -653,9 +667,10 @@ def assess_release(release, work, preferences, medium="all"):
         if not part:
             review.append("Confirm this release contains the selected title and author")
     elif resolution_corroborates:
+        provider = resolution.get("provider") or "a metadata provider"
         explanation.append(
-            'Resolved to the Polish edition "'
-            f'{resolution.get("title") or ""}" on Lubimy Czytać'
+            f'Resolved to the edition "{resolution.get("title") or ""}" '
+            f"via {provider}"
             + (f" ({resolution.get('matched_by')})" if resolution.get("matched_by") else "")
             + "; file identity still needs inspection"
         )
@@ -666,7 +681,7 @@ def assess_release(release, work, preferences, medium="all"):
     if resolution_corroborates or resolution_possible:
         review.append(
             "Confirm the source folder contains that edition ("
-            + str(resolution.get("title") or "Polish edition")
+            + str(resolution.get("title") or "translated edition")
             + ")"
         )
     if identity == "possible":
@@ -684,7 +699,10 @@ def assess_release(release, work, preferences, medium="all"):
     if release.details.get("language_basis") == "release_title":
         explanation.append("Language reported in the release name")
     if release.details.get("language_basis") == "edition_resolution":
-        explanation.append("Language taken from the resolved Polish edition")
+        language = str(resolution.get("language") or "").strip().upper()
+        explanation.append(
+            "Language taken from the resolved edition" + (f" ({language})" if language else "")
+        )
     if release.details.get("medium_basis") == "release_title":
         explanation.append("Medium reported in the release name; files still need inspection")
     if same_edition:
@@ -700,10 +718,12 @@ def assess_release(release, work, preferences, medium="all"):
         if not getattr(release, "files", None):
             blocked.append("Soulseek did not return a downloadable file list")
     elif release.protocol == "direct":
-        # A direct source (chomikuj) transfers the frozen file list itself; the
-        # file list is the download contract, so it must be present.
+        # A direct source transfers the frozen file list itself; the file list
+        # is the download contract, so it must be present.
         if not getattr(release, "files", None):
             blocked.append("The direct source did not return a downloadable file list")
+        if getattr(release, "acquisition_supported", True) is False:
+            blocked.append("The direct source reports this release as not downloadable")
     elif (
         release.protocol not in {"torrent", "nzb"}
         or getattr(release, "acquisition_supported", True) is False
@@ -729,7 +749,10 @@ def assess_release(release, work, preferences, medium="all"):
         blocked.append("Blocked format: " + ", ".join(sorted(forbidden)))
     if not formats:
         review.append("File formats are unknown until torrent or file inspection")
-    origin = release.source + (":" + release.indexer_id if release.indexer_id else "")
+    provider = getattr(release, "provider", "") if release.source == "direct" else ""
+    origin = release.source + (
+        ":" + release.indexer_id if release.indexer_id else ":" + str(provider) if provider else ""
+    )
     preferred = (
         preferences.audio_formats if release.medium == "audio" else preferences.ebook_formats
     )
@@ -771,12 +794,13 @@ def source_popularity(release):
 def query_priority(query_keys, language):
     """Prefer the query that is most likely to name the requested edition.
 
-    A Polish request puts a translated-title match first, then the shared
-    Polish series lookup, then the catalog series, and the catalog title last.
-    The order matters: "Dungeon Crawler Carl" is the Polish series name too, so
-    its results can still be English, while "Sądny dzień Carla" only names the
-    Polish edition. Other languages keep the catalog title first. Identity and
-    capability still precede this rank.
+    A request in a non-English language puts a translated-title match first,
+    then the shared translated series lookup, then the catalog series, and the
+    catalog title last. The order matters: "Dungeon Crawler Carl" is the Polish
+    series name too, so its results can still be English, while "Sądny dzień
+    Carla" only names the Polish edition. An English or unspecified language
+    keeps the catalog title first. Identity and capability still precede this
+    rank.
     """
 
     keys = tuple(str(key) for key in query_keys or ())
@@ -785,8 +809,8 @@ def query_priority(query_keys, language):
     edition = any(key == "edition" or key.startswith("edition:") for key in keys)
     series = any(key == "series" or key.startswith("series:") for key in keys)
     book = "book" in keys
-    polish = (catalog_language(language) or "").split("-")[0] == "pl"
-    if polish:
+    translated = (catalog_language(language) or "").split("-")[0] not in {"", "en"}
+    if translated:
         if edition_title:
             return 0
         if edition_series:
@@ -840,10 +864,10 @@ def ranking_key(release, assessment, preferences, *, query_keys=None, language=N
     provenance = ()
     if query_keys is not None:
         keys = tuple(str(key) for key in query_keys)
-        # Old chomikuj results were all tagged with the unit's "book" key; an
+        # Old direct results were all tagged with the unit's "book" key; an
         # absent details key means the per-query provenance was not recorded.
         legacy = (
-            release.source == "chomikuj"
+            release.protocol == "direct"
             and keys == ("book",)
             and not (release.details or {}).get("query_keys")
         )

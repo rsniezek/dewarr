@@ -106,11 +106,14 @@ class ProwlarrIndexer(BaseModel):
     supports_search: bool
     supports_pagination: bool
     categories: list[int]
+    # Prowlarr reports the indexer language when its definition declares one.
+    # Unknown is not English: edition queries are then not filtered.
+    language: str | None = None
     native_mam: bool
     excluded: bool = False
 
 
-# Unlike a chomikuj folder name, a tracker title can describe a movie with a
+# Unlike a direct folder name, a tracker title can describe a movie with a
 # Polish "lektor" or a book about audiobooks. Only explicit book-media labels
 # are allowed to decide the medium.
 _AUDIO_LABEL = re.compile(r"\b(audiobook|audiobooki|m4b|mp3|flac|aac|ogg|opus)\b", re.I)
@@ -191,6 +194,17 @@ def protocol(value):
     return {1: "nzb", 2: "torrent", "usenet": "nzb", "torrent": "torrent"}.get(
         value if type(value) in (int, str) else None, "unknown"
     )
+
+
+def declared_language(value):
+    """Normalize Prowlarr's indexer language without treating unknown as English."""
+
+    from app.domain.catalog_language import catalog_language
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+    code = catalog_language(safe_text(value, limit=40))
+    return code.split("-", 1)[0] if code else None
 
 
 def categories(value):
@@ -393,6 +407,7 @@ class ProwlarrClient:
                     supports_search=row.get("supportsSearch") is True,
                     supports_pagination=row.get("supportsPagination") is True,
                     categories=categories(capabilities.get("categories")),
+                    language=declared_language(row.get("language")),
                     native_mam=re.sub(r"[^a-z]", "", definition.lower()) == "myanonamouse",
                 )
             )

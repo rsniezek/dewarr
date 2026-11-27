@@ -71,11 +71,19 @@ async def schedule(db, attempt, join, selections):
 async def probe(attempt, selection, downloader):
     credentials = decrypt_secrets(downloader.encrypted_secrets)
     if downloader.kind in DIRECT_KINDS:
-        from app.adapters.chomikuj import ChomikujClient
+        from app.adapters.direct import DirectClient
 
         async with (
             asyncio.timeout(45),
-            ChomikujClient(downloader.base_url, credentials.get("token", "")) as client,
+            DirectClient(
+                downloader.base_url,
+                credentials.get("token", ""),
+                provider=str(
+                    (selection.frozen.get("release") or {}).get("provider")
+                    or (selection.frozen.get("release") or {}).get("source")
+                    or ""
+                ),
+            ) as client,
         ):
             observed = await client.status(str(attempt.id))
         expected = {f["path"]: f["size_bytes"] for f in selection.frozen["descriptor"]["files"]}

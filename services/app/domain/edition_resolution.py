@@ -1,24 +1,24 @@
-"""Link an English catalog work to Polish editions — as evidence, never a rename.
+"""Link a catalog work to translated editions — as evidence, never a rename.
 
 Dewarr identifies a book by normalized title and author (``identity.work_key``)
 and ``release_profiles.assess_release`` refuses to treat a translated title as
 the same title. That is deliberate: silently swapping "The Lotus War" for
 "Wojna Lotosowa" would make every later step unauditable.
 
-So this module resolves Polish editions and returns two things:
+So this module resolves translated editions and returns two things:
 
-* **extra search queries** (Polish volume title, Polish series name) that the
-  source layer can run in addition to the English query, and
+* **extra search queries** (translated title, translated series name) that the
+  source layer can run in addition to the catalog query, and
 * **resolution evidence** that a source release carries when it *is* one of
   those editions (``details["edition_resolution"]``), so assessment can accept
   it on explicit grounds instead of fuzzy title similarity.
 
 Corroboration is conservative and fails closed. A match needs author overlap
-plus one of: ISBN/ASIN shared with the work, the LC original title equal to the
-work title, an identical (untranslated) title, or — weakest — the same series
-name and volume. The original title is the only general link between an English
-work and a Polish edition; the Lubimy Czytać provider must expose it (it is
-``originalTitle`` in the provider's match payload).
+plus one of: ISBN/ASIN shared with the work, the provider's original title
+equal to the work title, an identical (untranslated) title, or — weakest — the
+same series name and volume. The original title is the only general link
+between an English work and its translation; the configured provider must
+expose it (``originalTitle`` in the ABS match payload).
 """
 
 from __future__ import annotations
@@ -28,22 +28,23 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from app.adapters.abs_editions import AbsEdition, AbsEditionClient
+from app.adapters.abs_editions import language_code as normalize_language
 from app.adapters.contracts import AdapterError
-from app.adapters.lubimyczytac import LubimyCzytacClient, LubimyCzytacEdition
 from app.domain.catalog_titles import credit_key, identity_authors
 from app.domain.release_profiles import identifier_values
 from app.domain.title_matching import words
 
 MAX_QUERIES = 3
-# The provider scrapes Lubimy Czytać, so a resolved work is reused instead of
-# re-scraped on every source search (a search can be repeated within minutes).
+# The provider scrapes an external catalog, so a resolved work is reused instead
+# of re-scraped on every source search (a search can be repeated within minutes).
 CACHE_TTL_SECONDS = 12 * 3600
 CACHE_MAX_ENTRIES = 256
-_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+_CACHE: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = {}
 # A work resolves to volumes of one series, so two volume titles plus the
 # series name are enough; more titles would only crowd out the series query.
 MAX_TITLE_QUERIES = 2
-PROVIDER = "lubimyczytac"
+LEGACY_PROVIDER = "custom"
 
 MatchedBy = Literal["isbn", "asin", "original-title", "title", "series-volume"]
 # isbn/asin/original-title/title are cross-language evidence; series-volume is
@@ -52,9 +53,19 @@ CORROBORATING = frozenset({"isbn", "asin", "original-title", "title"})
 
 
 @dataclass(frozen=True)
+class EditionSource:
+    """One configured catalog that can resolve editions in known languages."""
+
+    provider: str
+    client: Any
+    languages: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
 class EditionMatch:
-    edition: LubimyCzytacEdition
+    edition: AbsEdition
     matched_by: MatchedBy
+    provider: str = LEGACY_PROVIDER
 
     @property
     def confident(self) -> bool:
@@ -102,6 +113,10 @@ def _work_series(work: dict[str, Any]) -> list[tuple[str, str]]:
     return pairs
 
 
+def edition_language(edition: AbsEdition) -> str | None:
+    return edition.language_code or normalize_language(edition.language)
+
+
 def _volume(value: Any) -> str:
     text = str(value or "").strip()
     if text.endswith(".0"):
@@ -110,7 +125,12 @@ def _volume(value: Any) -> str:
     return stripped or ("0" if text else "")
 
 
-def match_editions(work: dict[str, Any], editions: list[LubimyCzytacEdition]) -> list[EditionMatch]:
+def match_editions(
+    work: dict[str, Any],
+    editions: list[AbsEdition],
+    *,
+    provider: str = LEGACY_PROVIDER,
+) -> list[EditionMatch]:
     work_authors = _author_keys(list(work.get("authors") or []))
     if not work_authors:
         return []  # A title alone cannot identify a book.
@@ -142,7 +162,7 @@ def match_editions(work: dict[str, Any], editions: list[LubimyCzytacEdition]) ->
             ):
                 matched_by = "series-volume"
         if matched_by:
-            matches.append(EditionMatch(edition=edition, matched_by=matched_by))
+            matches.append(EditionMatch(edition=edition, matched_by=matched_by, provider=provider))
     return matches
 
 
@@ -151,7 +171,7 @@ def edition_details(match: EditionMatch, work: dict[str, Any]) -> dict[str, Any]
 
     edition = match.edition
     return {
-        "provider": PROVIDER,
+        "provider": match.provider,
         "external_id": edition.external_id,
         "title": edition.title,
         "original_title": edition.original_title,
@@ -160,7 +180,7 @@ def edition_details(match: EditionMatch, work: dict[str, Any]) -> dict[str, Any]
         "series_index": edition.series_index,
         "isbn": edition.isbn,
         "asin": edition.asin,
-        "language": edition.language_code or "pl",
+        "language": edition_language(edition),
         "description": edition.description,
         "matched_by": match.matched_by,
         "confidence": "corroborated" if match.confident else "possible",
@@ -174,12 +194,16 @@ def edition_queries(
     *,
     primary_author: str = "",
 ) -> list[dict[str, Any]]:
-    """Extra source queries to run next to the English one, bounded and deduped."""
+    """Extra source queries to run next to the catalog one, bounded and deduped.
+
+    Every term carries the language it was resolved for. A caller that knows a
+    source is English-only can skip it without interpreting the provider name.
+    """
 
     queries: list[dict[str, Any]] = []
     seen: set[str] = set()
 
-    def add(kind: str, value: str, evidence: dict[str, Any]) -> None:
+    def add(kind: str, value: str, evidence: dict[str, Any], language: str | None = None) -> None:
         text = " ".join(str(value or "").split())
         key = text.casefold()
         if not text or key in seen or len(queries) >= MAX_QUERIES:
@@ -190,7 +214,8 @@ def edition_queries(
                 "key": f"edition:{kind}:{len(queries)}",
                 "kind": "edition",
                 "query": text,
-                "evidence": [{"provider": PROVIDER, "kind": kind, **evidence}],
+                "language": language,
+                "evidence": [{"provider": evidence.pop("provider"), "kind": kind, **evidence}],
             }
         )
 
@@ -198,41 +223,42 @@ def edition_queries(
         add(
             "title",
             match.edition.title,
-            {"external_id": match.edition.external_id, "matched_by": match.matched_by},
+            {
+                "provider": match.provider,
+                "external_id": match.edition.external_id,
+                "matched_by": match.matched_by,
+            },
+            edition_language(match.edition),
         )
     for match in matches:
         if match.edition.series:
             add(
                 "series",
                 match.edition.series,
-                {"external_id": match.edition.external_id, "matched_by": match.matched_by},
+                {
+                    "provider": match.provider,
+                    "external_id": match.edition.external_id,
+                    "matched_by": match.matched_by,
+                },
+                edition_language(match.edition),
             )
     if not matches and primary_author:
         # Fail-open: the author name survives translation, so it still finds
-        # something to inspect in a Polish source.
-        add("author", primary_author, {"reason": "no corroborated edition"})
+        # something to inspect in a non-English source.
+        add("author", primary_author, {"provider": "catalog", "reason": "no corroborated edition"})
     return queries
 
 
-async def plan(
-    client: LubimyCzytacClient,
+async def _resolve_source(
+    source: EditionSource,
     work: dict[str, Any],
     *,
-    medium: str | None = None,
-) -> dict[str, Any]:
-    """Resolve a work to Polish editions, fail-open, without raising.
-
-    ``work`` needs ``title``, ``authors`` and optionally ``identifiers`` and
-    ``series`` (``[{"name": ..., "position": ...}]`` from the catalog).
-    """
-
-    title = str(work.get("title") or "").strip()
-    authors = [str(value).strip() for value in work.get("authors") or [] if str(value).strip()]
-    kept, _credits = identity_authors(authors)
-    primary = kept[0] if kept else ""
-
-    warnings: list[str] = []
-    editions: list[LubimyCzytacEdition] = []
+    title: str,
+    primary: str,
+    medium: str | None,
+    warnings: list[str],
+) -> tuple[list[EditionMatch], bool]:
+    editions: list[AbsEdition] = []
     seen: set[tuple[str, str, str]] = set()
     failed = False
 
@@ -244,13 +270,13 @@ async def plan(
 
     for query, author in attempts:
         try:
-            # Identity, not format. A Polish translation of the work exists even
-            # when the Lubimy Czytać edition is print or ebook, and filtering by
-            # the release medium hid every Polish title for audiobook searches.
-            found = await client.search(title=query, author=author, medium=None)
+            # Identity, not format. A translation of the work exists even when
+            # the provider lists a print or ebook edition, and filtering by the
+            # release medium hid every translated title for audiobook searches.
+            found = await source.client.search(title=query, author=author, medium=None)
         except AdapterError as error:
             failed = True
-            warnings.append(f'Lubimy Czytać lookup for "{query}" failed: {error}')
+            warnings.append(f'{source.provider} lookup for "{query}" failed: {error}')
             break
         for edition in found:
             key = (title_key(edition.title), edition.series_index or "", edition.isbn or "")
@@ -258,25 +284,75 @@ async def plan(
                 continue
             seen.add(key)
             editions.append(edition)
-        if match_editions(work, editions):
+        if match_editions(work, editions, provider=source.provider):
             break
+    return match_editions(work, editions, provider=source.provider), failed
 
-    matches = match_editions(work, editions)
-    if not matches:
+
+async def plan_sources(
+    sources: list[EditionSource],
+    work: dict[str, Any],
+    *,
+    medium: str | None = None,
+) -> dict[str, Any]:
+    """Resolve a work through every configured edition catalog, fail-open."""
+
+    title = str(work.get("title") or "").strip()
+    authors = [str(value).strip() for value in work.get("authors") or [] if str(value).strip()]
+    kept, _credits = identity_authors(authors)
+    primary = kept[0] if kept else ""
+
+    warnings: list[str] = []
+    matches: list[EditionMatch] = []
+    failed = False
+    for source in sources:
+        found, source_failed = await _resolve_source(
+            source,
+            work,
+            title=title,
+            primary=primary,
+            medium=medium,
+            warnings=warnings,
+        )
+        failed = failed or source_failed
+        matches.extend(found)
+
+    if sources and not matches:
+        languages = sorted({language for source in sources for language in source.languages})
+        label = ", ".join(languages) if languages else "alternate-language"
         warnings.append(
-            "No Polish edition could be corroborated; an ISBN/ASIN or the original "
-            "title of a Lubimy Czytać edition is required."
+            f"No {label} edition could be corroborated; an ISBN/ASIN or the original "
+            "title of an edition record is required."
         )
     return {
         "work_title": title,
         "failed": failed,
         "matches": [edition_details(match, work) for match in matches],
         "queries": edition_queries(work, matches, primary_author=primary),
+        # Evidence for callers that only need to know whether an edition lookup
+        # ran and in which languages.
+        "providers": [source.provider for source in sources],
+        "languages": sorted({language for source in sources for language in source.languages}),
         "warnings": warnings,
     }
 
 
-def cache_key(work: dict[str, Any], medium: str | None) -> tuple[str, str]:
+async def plan(
+    client: AbsEditionClient,
+    work: dict[str, Any],
+    *,
+    medium: str | None = None,
+) -> dict[str, Any]:
+    """Legacy single-client entry point; new code uses ``plan_sources``."""
+
+    return await plan_sources(
+        [EditionSource(provider=LEGACY_PROVIDER, client=client)], work, medium=medium
+    )
+
+
+def cache_key(
+    work: dict[str, Any], medium: str | None, providers_key: str = ""
+) -> tuple[str, str, str]:
     return (
         "|".join(
             [
@@ -291,6 +367,7 @@ def cache_key(work: dict[str, Any], medium: str | None) -> tuple[str, str]:
             ]
         ),
         str(medium or ""),
+        providers_key,
     )
 
 
@@ -306,10 +383,11 @@ async def cached_plan(
     ttl: float = CACHE_TTL_SECONDS,
     now: Callable[[], float] = time.monotonic,
     cacheable: Callable[[dict[str, Any]], bool] | None = None,
+    providers_key: str = "",
 ) -> dict[str, Any]:
     """Reuse a resolved work for ``ttl`` seconds; never cache a failed load."""
 
-    key = cache_key(work, medium)
+    key = cache_key(work, medium, providers_key)
     current = now()
     entry = _CACHE.get(key)
     if entry is not None and current - entry[0] < ttl:

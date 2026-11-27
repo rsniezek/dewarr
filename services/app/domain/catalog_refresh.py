@@ -85,12 +85,17 @@ async def run(operation_id):
             endpoint = "local-display-v1" if provider == "local" else catalog_endpoint(provider)
         except AdapterError:
             endpoint = None
+        from app.domain.metadata_providers import is_custom
+
         if (
             get_settings().recovery_mode
             or not user
             or not user.active
             or payload["operation"] not in BROWSE_OPERATIONS
-            or provider not in {"hardcover", "openlibrary", "audible", "custom", "local"}
+            or (
+                provider not in {"hardcover", "openlibrary", "audible", "local"}
+                and not is_custom(provider)
+            )
             or endpoint != payload["endpoint"]
             or (
                 (

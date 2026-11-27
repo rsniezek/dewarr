@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from app.adapters.contracts import AdapterError
 from app.adapters.nzb_descriptor import NzbDescriptor
-from app.adapters.source_releases import SourceRelease
+from app.adapters.source_releases import SourceRelease, release_value
 from app.adapters.torrent_descriptor import TorrentDescriptor
 from app.api.dependencies import Database, Member
 from app.api.metadata import adapter_http_error
@@ -44,7 +44,7 @@ async def artifact_view(db, identifier, user_id):
             source and source.enabled and source.generation == row.source_generation
         ),
         descriptor=row.descriptor,
-        release=row.release_snapshot,
+        release=release_value(row.source_key, row.release_snapshot),
     )
 
 

@@ -13,6 +13,7 @@ const standard = {
   prowlarr: "Prowlarr (fallback)",
   audiobookbay: "AudiobookBay",
   slskd: "Soulseek",
+  direct: "Direct downloader",
 };
 
 function unavailable(indexer: Indexer) {

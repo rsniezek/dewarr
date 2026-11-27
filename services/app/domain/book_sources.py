@@ -12,7 +12,7 @@ from app.adapters.audiobookbay import ABBSearch
 from app.adapters.contracts import AdapterError, FailureKind
 from app.adapters.mam import MAMSearch
 from app.adapters.prowlarr import ProwlarrSearch
-from app.adapters.source_releases import SOURCE_NAMES
+from app.adapters.source_releases import SOURCE_NAMES, source_display_name
 from app.config import get_settings
 from app.db.models import (
     CatalogSeries,
@@ -28,6 +28,7 @@ from app.db.models import (
 from app.db.session import session_factory
 from app.domain import series_preparation, source_queries
 from app.domain.audiobookbay_network import abb_call
+from app.domain.edition_queries import language_allowed
 from app.domain.operations import transaction_lock
 from app.domain.prowlarr_network import prowlarr_call
 from app.domain.release_profiles import PreferenceOverrides
@@ -166,7 +167,9 @@ async def start(db, user, work_id, body, key, *, pack_origin=None, only_sources=
     if not query:
         raise HTTPException(422, "Enter a source-search query")
     identifiers = await source_queries.edition_identifiers(db, work, body.medium)
-    query_plan = await source_queries.plan(db, user, work, query, profile.preferences.search_series)
+    query_plan = await source_queries.plan(
+        db, user, work, query, profile.preferences.search_series, medium=body.medium
+    )
     if pack_origin:
         # Accepted children inspect the already selected artifact. A tracker
         # outage or disappearance of its listing must not force another search
@@ -234,19 +237,24 @@ async def start(db, user, work_id, body, key, *, pack_origin=None, only_sources=
     sources = {
         key: {
             "state": "queued",
-            "name": SOURCE_NAMES[key],
+            "name": source_display_name(key, row),
+            "source_type": row.source_type or "native",
             "count": 0,
             "message": "Waiting for a worker",
             "generation": row.generation,
         }
         for key, row in connections.items()
-        if key in SOURCE_NAMES and (only_sources is None or key in only_sources)
+        if (key in SOURCE_NAMES or row.source_type == "direct")
+        and (only_sources is None or key in only_sources)
     }
     for native in ("mam", "audiobookbay"):
         if native not in sources:
             continue
         sources[native].update(query_key="book", query=query)
+        # Built-in English catalogs do not answer alternate-language terms.
         for term in query_plan["queries"][1:]:
+            if term.get("kind") == "edition":
+                continue
             sources[native + ":" + term["key"]] = {
                 **sources[native],
                 "query_key": term["key"],
@@ -271,7 +279,7 @@ async def start(db, user, work_id, body, key, *, pack_origin=None, only_sources=
         },
         message="Searching connected sources"
         if sources
-        else "Connect MAM, AudiobookBay, Prowlarr, Soulseek or chomikuj.pl to search releases",
+        else "Connect MAM, AudiobookBay, Prowlarr, Soulseek or a direct sidecar to search releases",
         status="queued" if sources else "completed",
     )
     preparation = (
@@ -293,7 +301,7 @@ async def start(db, user, work_id, body, key, *, pack_origin=None, only_sources=
 
 async def enqueue_sources(db, operation):
     payload = deepcopy(operation.payload)
-    for source in sorted(payload["sources"].keys() & SOURCE_NAMES.keys()):
+    for source in sorted(payload["sources"].keys()):
         job = await enqueue(db, "sources.search", operation_id=str(operation.id), source=source)
         payload["workers"][source] = {"job_id": job, "attempts": 0}
         if operation.job_id is None:
@@ -307,16 +315,23 @@ async def launch(db, operation, user, work):
     payload["work"] = await identity(db, work, user.id)
     profile = payload["profile"]["preferences"]
     plan = await source_queries.plan(
-        db, user, work, payload["query"], profile.get("search_series", True)
+        db,
+        user,
+        work,
+        payload["query"],
+        profile.get("search_series", True),
+        medium=payload.get("medium") or "all",
     )
     payload["query_plan"] = plan
-    roots = {key: value for key, value in payload["sources"].items() if key in SOURCE_NAMES}
+    roots = dict(payload["sources"])
     payload["sources"] = roots
     for native in ("mam", "audiobookbay"):
         if native not in roots:
             continue
         roots[native].update(query_key="book", query=payload["query"])
         for term in plan["queries"][1:]:
+            if term.get("kind") == "edition":
+                continue
             roots[native + ":" + term["key"]] = {
                 **roots[native],
                 "query_key": term["key"],
@@ -363,6 +378,7 @@ async def checked(db, identifier, user_id=None):
             work,
             operation.payload["query"],
             operation.payload["profile"]["preferences"].get("search_series", True),
+            medium=operation.payload.get("medium") or "all",
         )
         changed = changed or not source_queries.same_scope(current, operation.payload["query_plan"])
     return operation, changed
@@ -404,32 +420,68 @@ async def update_unit(identifier, source, token, unit, changes, hits=None, gener
             if not connection or not connection.enabled or connection.generation != generation:
                 raise HTTPException(409, "Source settings changed. Start a new search.")
         if hits is not None:
+            from app.domain import edition_evidence
+
+            resolutions = (payload.get("query_plan") or {}).get("editions") or []
+            hits = [
+                (
+                    edition_evidence.attach(release, resolutions),
+                    reference,
+                )
+                for release, reference in hits
+            ]
+            # Direct sources are configured by a source key, not a protocol.
+            # Keep the key with the release so the UI can group providers
+            # without confusing two sidecars that both answer ``direct``.
+            hits = [
+                (
+                    release.model_copy(
+                        update={
+                            "details": {**release.details, "source_key": unit},
+                        }
+                    )
+                    if release.protocol == "direct"
+                    else release,
+                    reference,
+                )
+                for release, reference in hits
+            ]
             now = datetime.now(UTC)
             await db.execute(delete(SourceResult).where(SourceResult.expires_at <= now))
             hits = list(
                 {
-                    (release.source, release.indexer_id, release.source_id): (release, reference)
+                    (
+                        release.source,
+                        (release.details or {}).get("source_key")
+                        or getattr(release, "provider", None)
+                        if release.source == "direct"
+                        else release.indexer_id,
+                        release.source_id,
+                    ): (release, reference)
                     for release, reference in hits
                 }.values()
             )
             changes = {**changes, "count": len(hits)}
             existing = {
                 (
-                    r.release_snapshot["source"],
-                    r.release_snapshot.get("indexer_id"),
-                    r.release_snapshot["source_id"],
-                ): r
-                for r in await db.scalars(
+                    row.release_snapshot["source"],
+                    (row.release_snapshot.get("details") or {}).get("source_key")
+                    or row.release_snapshot.get("provider")
+                    if row.release_snapshot["source"] == "direct"
+                    else row.release_snapshot.get("indexer_id"),
+                    row.release_snapshot["source_id"],
+                ): row
+                for row in await db.scalars(
                     select(SourceResult).where(SourceResult.operation_id == operation.id)
                 )
             }
             default_key = payload["sources"].get(unit, {}).get("query_key", "book")
             for release, reference in hits:
-                # chomikuj runs its Polish edition variants inside one source
-                # unit; keep the per-result provenance instead of tagging all
-                # hits with the unit's catalog-title key.
-                if release.source == "chomikuj":
-                    recorded = release.details.get("query_keys")
+                # A source that runs several query variants inside one worker
+                # keeps per-result provenance instead of tagging all hits with
+                # the unit's catalog-title key.
+                recorded = (release.details or {}).get("query_keys")
+                if release.protocol == "direct" or (isinstance(recorded, list) and recorded):
                     keys = (
                         sorted({str(key) for key in recorded})
                         if isinstance(recorded, list) and recorded
@@ -437,7 +489,13 @@ async def update_unit(identifier, source, token, unit, changes, hits=None, gener
                     )
                 else:
                     keys = [default_key]
-                key = (release.source, release.indexer_id, release.source_id)
+                key = (
+                    release.source,
+                    (release.details or {}).get("source_key") or getattr(release, "provider", None)
+                    if release.source == "direct"
+                    else release.indexer_id,
+                    release.source_id,
+                )
                 if key in existing:
                     row = existing[key]
                     row.query_keys = sorted(set(row.query_keys) | set(keys))
@@ -565,20 +623,22 @@ async def run(identifier, source):
         if datetime.fromisoformat(payload["expires_at"]) <= datetime.now(UTC):
             raise HTTPException(409, "Search expired. Start a new search.")
         generation = payload["sources"][source]["generation"]
-        if source == "chomikuj":
-            from app.domain import chomikuj_connection
+        if payload["sources"][source].get("source_type") == "direct":
+            from app.domain import direct_connection
 
+            label = payload["sources"][source].get("name") or "direct source"
             try:
                 if not await update_unit(
                     identifier,
                     source,
                     token,
                     source,
-                    {"state": "running", "message": "Searching chomikuj.pl"},
+                    {"state": "running", "message": f"Searching {label}"},
                 ):
                     return
-                outcome = await chomikuj_connection.search(
+                outcome = await direct_connection.search(
                     owner_id,
+                    source,
                     {
                         "q": payload["query"],
                         "title": payload["work"]["title"],
@@ -589,6 +649,7 @@ async def run(identifier, source):
                         "observed_at": datetime.now(UTC),
                     },
                     expected_generation=generation,
+                    plan=payload.get("query_plan"),
                 )
                 if not await update_unit(
                     identifier,
@@ -600,10 +661,11 @@ async def run(identifier, source):
                         "message": "Results received",
                         "has_more": False,
                         "observed_at": datetime.now(UTC).isoformat(),
-                        # Evidence for the UI: what was searched, and what the
-                        # Polish-edition lookup could not do.
+                        # Evidence for the UI: what was searched, and what an
+                        # edition lookup could not do.
                         "queries": outcome.queries,
                         "warnings": outcome.warnings,
+                        "source_provider": outcome.provider,
                     },
                     [(release, None) for release in outcome.releases],
                     outcome.generation,
@@ -629,6 +691,12 @@ async def run(identifier, source):
                 ):
                     return
 
+                extra_queries = [
+                    term
+                    for term in (payload.get("query_plan") or {}).get("queries") or []
+                    if term.get("kind") == "edition"
+                ]
+
                 async def fetch_slskd(query, offset):
                     return await slskd_search(
                         owner_id,
@@ -639,6 +707,7 @@ async def run(identifier, source):
                             "observed_at": datetime.now(UTC),
                         },
                         expected_generation=generation,
+                        extra_queries=extra_queries,
                     )
 
                 releases, generation = await search_with_fallback(
@@ -661,6 +730,11 @@ async def run(identifier, source):
                         "message": "Results received",
                         "has_more": False,
                         "observed_at": datetime.now(UTC).isoformat(),
+                        "queries": [
+                            payload["query"],
+                            *(term["query"] for term in extra_queries),
+                        ],
+                        "warnings": (payload.get("query_plan") or {}).get("warnings") or [],
                     },
                     [(release, None) for release in releases],
                     generation,
@@ -788,6 +862,10 @@ async def run(identifier, source):
                     ]
                     for indexer in eligible[:MAX_INDEXERS]:
                         for term in queries:
+                            if term.get("kind") == "edition" and not language_allowed(
+                                term.get("language"), [indexer.language] if indexer.language else []
+                            ):
+                                continue
                             suffix = "" if term["key"] == "book" else ":" + term["key"]
                             current["sources"][f"prowlarr:{indexer.id}{suffix}"] = {
                                 "state": "queued",
@@ -806,10 +884,13 @@ async def run(identifier, source):
                                 "message": "Waiting to search",
                                 "query_key": term["key"],
                                 "query": term["query"],
+                                "language": term.get("language"),
+                                "indexer_language": indexer.language,
                             }
                     current["sources"][source].update(
                         state="completed",
                         message=indexer_discovery_message(eligible),
+                        warnings=(current.get("query_plan") or {}).get("warnings") or [],
                     )
                     refresh_status(operation, current)
                     payload = current

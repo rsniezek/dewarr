@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy import select, text
 
-from app.adapters.source_releases import SOURCE_NAMES
+from app.adapters.source_releases import SOURCE_NAMES, source_display_name
 from app.config import get_settings
 from app.db.models import (
     AcquisitionIntent,
@@ -182,13 +182,11 @@ async def start_search(db, user, operation, intent, pending, held, payload):
     await automatic_routes.resolve(
         db, user, route_spec, routes.downloader_id, routes.downloader_generation, routes.routes
     )
-    connected = {
-        row.key
-        for row in await db.scalars(
-            select(SourceConnection).where(SourceConnection.enabled.is_(True))
-        )
-        if row.key in SOURCE_NAMES
-    }
+    rows = list(
+        await db.scalars(select(SourceConnection).where(SourceConnection.enabled.is_(True)))
+    )
+    names = {row.key: source_display_name(row.key, row) for row in rows}
+    connected = {row.key for row in rows if row.key in SOURCE_NAMES or row.source_type == "direct"}
     order = source_strategy.search_order(profile.preferences.source_order, connected)
     plan = {
         "strategy": profile.preferences.source_strategy,
@@ -201,7 +199,7 @@ async def start_search(db, user, operation, intent, pending, held, payload):
     payload["routes"] = routes.model_dump(mode="json")
     payload["source_plan"] = plan
     operation.message = (
-        f"Searching {SOURCE_NAMES[order[0]]}" if only else "Searching connected sources"
+        f"Searching {names.get(order[0], order[0])}" if only else "Searching connected sources"
     )
     search = await book_sources.start(
         db,
@@ -282,6 +280,8 @@ async def run(identifier):
         ):
             return
         payload = deepcopy(operation.payload)
+        source_rows = list(await db.scalars(select(SourceConnection)))
+        names = {row.key: source_display_name(row.key, row) for row in source_rows}
         from app.domain.permissions import approval_dispatch, download_authorization
 
         grant_spec = acquisition.RequestOptions.model_validate(payload["command"]["specification"])
@@ -364,7 +364,7 @@ async def run(identifier):
                                             current = order[index]
                                             tried.append(
                                                 {
-                                                    "name": SOURCE_NAMES.get(current, current),
+                                                    "name": names.get(current, current),
                                                     "message": child.message,
                                                 }
                                             )
@@ -399,7 +399,7 @@ async def run(identifier):
                     )
                     plan["tried"].append(
                         {
-                            "name": SOURCE_NAMES.get(current, current),
+                            "name": names.get(current, current),
                             "message": missed,
                         }
                     )
@@ -422,7 +422,7 @@ async def run(identifier):
                             continue
                         progress.pop("operation_id", None)
                         progress.pop("wants_next", None)
-                        progress["message"] = f"Searching {SOURCE_NAMES.get(nxt, nxt)}"
+                        progress["message"] = f"Searching {names.get(nxt, nxt)}"
                 complete = all(p.get("done") for p in payload["slots"].values())
                 operation.status = (
                     (
@@ -445,7 +445,7 @@ async def run(identifier):
                     current = plan["order"][int(plan.get("index") or 0)]
                 operation.status, operation.message = (
                     "running",
-                    f"Searching {SOURCE_NAMES[current]}" if current else search.message,
+                    f"Searching {names.get(current, current)}" if current else search.message,
                 )
         except HTTPException as error:
             operation.status, operation.message = "held", str(error.detail)
@@ -542,7 +542,7 @@ async def _selected_release(
         if protocol == "direct":
             raise HTTPException(
                 422,
-                "Connect chomikuj.pl in Settings → Download clients before "
+                "Connect a direct sidecar in Settings → Download clients before "
                 "downloading this release.",
             )
         label = {"torrent": "torrent", "nzb": "Usenet", "soulseek": "Soulseek"}[protocol]

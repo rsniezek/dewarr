@@ -87,13 +87,13 @@ const CLIENTS: Record<
     saved:
       "Username and password are stored privately. Leave both blank when control authentication is off, or to keep saved credentials. Changing the server address clears them.",
   },
-  chomikuj: {
-    name: "chomikuj.pl",
-    placeholder: "http://127.0.0.1:8210",
-    url: "Use the address of the chomikujd sidecar, usually http://127.0.0.1:8210. The sidecar holds the chomikuj.pl account and performs the downloads; Dewarr searches it, queues transfers and imports the files.",
+  direct: {
+    name: "Direct sidecar",
+    placeholder: "http://127.0.0.1:8080",
+    url: "Use the address of a direct-download sidecar implementing the v1 contract. The sidecar holds provider credentials and performs downloads; Dewarr searches it, queues frozen file lists and imports the results.",
     category: "",
     saved:
-      "The shared API token is optional for a loopback sidecar. Leave it blank to keep the saved token. Changing the address clears it.",
+      "The shared bearer token is optional for a loopback sidecar. Leave it blank to keep the saved token. Changing the address clears it.",
   },
 };
 
@@ -102,7 +102,7 @@ function draftKind(editing: string, selected?: Connection): DownloaderKind {
   if (editing === "transmission" || editing === "deluge") return editing;
   if (editing === "sab") return "sabnzbd";
   if (editing === "nzb") return "nzbget";
-  if (editing === "chomikuj") return "chomikuj";
+  if (editing === "direct") return "direct";
   return "qbittorrent";
 }
 
@@ -171,7 +171,7 @@ export default function Downloaders({
               "deluge",
               "sabnzbd",
               "nzbget",
-              "chomikuj",
+              "direct",
             ] as const
           ).map((kind) => (
             <button
@@ -186,7 +186,7 @@ export default function Downloaders({
                     nzbget: "nzb",
                     transmission: "transmission",
                     deluge: "deluge",
-                    chomikuj: "chomikuj",
+                    direct: "direct",
                   }[kind],
                 )
               }
@@ -280,7 +280,7 @@ export default function Downloaders({
                     <dt>Version</dt>
                     <dd>{connection.version || "Not checked"}</dd>
                   </div>
-                  {connection.kind !== "chomikuj" && (
+                  {connection.kind !== "direct" && (
                     <div>
                       <dt>Download category</dt>
                       <dd>{connection.category || "Default (no category)"}</dd>
@@ -295,16 +295,16 @@ export default function Downloaders({
                       <code>{connection.save_path}</code>
                     ) : (
                       <p className="muted">
-                        {connection.kind === "chomikuj"
-                          ? "Set the folder where chomikujd saves transfers."
+                        {connection.kind === "direct"
+                          ? "Set the folder where the direct sidecar saves transfers."
                           : testing
                             ? "Reading the folder from your download client…"
                             : "A successful connection test will detect this folder."}
                       </p>
                     )}
                     <p className="muted">
-                      {connection.kind === "chomikuj"
-                        ? "chomikujd writes transfers here and Dewarr imports from the same path."
+                      {connection.kind === "direct"
+                        ? "The sidecar writes transfers here and Dewarr imports from the same path."
                         : connection.category
                           ? `Folder for “${connection.category}”, managed in ${CLIENTS[connection.kind].name}.`
                           : `Default folder, managed in ${CLIENTS[connection.kind].name}.`}
@@ -381,8 +381,8 @@ export default function Downloaders({
                     description={
                       connection.kind === "slskd"
                         ? "Remove the Soulseek search and download connection and its saved credentials. Existing files and download history are kept."
-                        : connection.kind === "chomikuj"
-                          ? "Remove the chomikuj.pl search and download connection. The chomikujd sidecar keeps its account, settings and folder; files already imported stay."
+                        : connection.kind === "direct"
+                          ? "Remove the direct search and download connection. The sidecar keeps its account, settings and folder; files already imported stay."
                           : "Remove this download client and its saved credentials and folder mappings. Files and transfers in the download client are kept."
                     }
                     onDelete={async () =>
@@ -661,7 +661,7 @@ function ConnectionForm({
   const urlId = useId();
   const folderId = useId();
   const client = CLIENTS[kind];
-  const direct = kind === "chomikuj";
+  const direct = kind === "direct";
   const token = kind === "sabnzbd" || direct;
   const [url, setUrl] = useState(connection?.base_url || "");
   const [username, setUsername] = useState("");
@@ -747,7 +747,7 @@ function ConnectionForm({
             <label htmlFor={folderId} style={{ width: "auto" }}>
               Download folder
             </label>
-            <SettingHelp label="chomikuj download folder">
+            <SettingHelp label="direct download folder">
               The sidecar saves transfers here on this machine and Dewarr
               imports from the same path, so no translation is needed. Choose a
               folder outside your library and staging folders.

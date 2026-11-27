@@ -61,7 +61,7 @@ def hashes(selection):
     return {value for value in (descriptor.infohash_v1, descriptor.infohash_v2) if value}
 
 
-DIRECT_PARSERS = {"chomikuj-file-list"}
+DIRECT_PARSERS = {"direct-file-list", "chomikuj-file-list"}
 
 
 def direct_release(selection):
@@ -820,8 +820,8 @@ async def observe_soulseek(
 
 
 def direct_files(frozen):
-    """Pair saved descriptor paths with the release's chomikuj file ids."""
-    from app.adapters.chomikuj import ChomikujFile
+    """Pair saved descriptor paths with the sidecar's file ids."""
+    from app.adapters.direct import DirectFile
 
     descriptor = frozen["descriptor"]
     details = (frozen.get("release") or {}).get("details") or {}
@@ -832,9 +832,9 @@ def direct_files(frozen):
         name = path.split("/", 1)[1] if "/" in path else path
         meta = by_name.get(name)
         if not meta or not meta.get("file_id"):
-            raise AdapterError(FailureKind.PARSER, "Saved chomikuj file list is missing a file id")
+            raise AdapterError(FailureKind.PARSER, "Saved direct file list is missing a file id")
         files.append(
-            ChomikujFile(
+            DirectFile(
                 file_id=str(meta["file_id"]),
                 name=name,
                 size_bytes=item["size_bytes"],
@@ -846,13 +846,20 @@ def direct_files(frozen):
 async def observe_direct(
     identifier, token, *, endpoint, token_value, frozen, already_submitted, repair_id
 ):
-    """Submit one chomikujd transfer, then only observe it. Same fencing as Soulseek."""
-    from app.adapters.chomikuj import ChomikujClient
+    """Submit one direct transfer, then only observe it. Same fencing as Soulseek."""
+    from app.adapters.direct import DirectClient
     from app.domain.download_repairs import finish as finish_repair
     from app.domain.download_repairs import require_repair_actor
 
     release = frozen["release"]
-    async with asyncio.timeout(NETWORK_SECONDS), ChomikujClient(endpoint, token_value) as client:
+    async with (
+        asyncio.timeout(NETWORK_SECONDS),
+        DirectClient(
+            endpoint,
+            token_value,
+            provider=str(release.get("provider") or release.get("source") or ""),
+        ) as client,
+    ):
         if not already_submitted:
             files = direct_files(frozen)
             storage = await capacity.observe_download(frozen)
@@ -931,7 +938,7 @@ async def observe_direct(
                 actor_id=attempt.owner_id,
                 action="acquisition.download.observed",
                 entity_id=attempt.id,
-                detail={"state": attempt.state, "source": "chomikuj"},
+                detail={"state": attempt.state, "source": "direct"},
             )
         )
 

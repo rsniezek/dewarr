@@ -659,11 +659,12 @@ def test_indexer_missing_subtitle_requires_exact_author_title_pair(title, expect
     )
 
 
-def test_query_provenance_prefers_polish_edition_queries_for_a_polish_request():
-    assert query_priority(["edition:title:0"], "pl") == 0
-    assert query_priority(["edition:series:1"], "pl") == 1
-    assert query_priority(["series:0"], "pl") == 2
-    assert query_priority(["book"], "pl") == 3
+def test_query_provenance_prefers_translated_edition_queries_for_that_language():
+    for language in ("pl", "de"):
+        assert query_priority(["edition:title:0"], language) == 0
+        assert query_priority(["edition:series:1"], language) == 1
+        assert query_priority(["series:0"], language) == 2
+        assert query_priority(["book"], language) == 3
     assert query_priority(["book"], "en") == 0
     assert query_priority(["series:0"], "en") == 1
     assert query_priority(["edition:title:0"], "en") == 2

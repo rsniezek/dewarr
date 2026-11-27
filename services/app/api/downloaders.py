@@ -35,7 +35,7 @@ router = APIRouter(prefix="/downloaders", tags=["downloaders"])
 
 class DownloaderInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "chomikuj"] = (
+    kind: Literal["qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "direct"] = (
         "qbittorrent"
     )
     name: str = Field(default="qBittorrent", min_length=1, max_length=120)
@@ -89,7 +89,7 @@ class DownloaderMappingView(DownloadMapping):
 
 class DownloaderView(BaseModel):
     id: UUID
-    kind: Literal["qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "slskd", "chomikuj"]
+    kind: Literal["qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "slskd", "direct"]
     name: str
     base_url: str
     enabled: bool
@@ -272,8 +272,8 @@ async def save(body, admin, db, connection_id=None):
         if not secrets.get("api_key"):
             raise HTTPException(422, "Enter an API key when connecting SABnzbd")
     elif body.kind in downloaders.DIRECT_KINDS:
-        # The daemon holds the chomikuj account; dewarr only keeps an optional
-        # shared secret for the local API.
+        # The sidecar holds the provider account; dewarr only keeps an optional
+        # shared bearer token for the local API.
         secrets = decrypt_secrets(row.encrypted_secrets) if same_endpoint else {}
         if body.api_key:
             secrets = {"token": body.api_key.get_secret_value()}
@@ -303,9 +303,9 @@ async def save(body, admin, db, connection_id=None):
         if row.kind in downloaders.DIRECT_KINDS:
             # One endpoint serves search and download; keep the source row in
             # step so a disabled sidecar also stops being searched.
-            from app.domain import chomikuj_connection
+            from app.domain import direct_connection
 
-            await chomikuj_connection.sync_source(db, row)
+            await direct_connection.sync_source(db, row)
         db.add(AuditEvent(actor_id=admin.id, action="downloader.saved", entity_id=row.id))
         await db.commit()
         return view(row, await import_sources(db))
@@ -330,9 +330,9 @@ async def save(body, admin, db, connection_id=None):
     # Preserve active diagnostic leases and cooldowns across configuration edits.
     await db.flush()
     if row.kind in downloaders.DIRECT_KINDS:
-        from app.domain import chomikuj_connection
+        from app.domain import direct_connection
 
-        await chomikuj_connection.sync_source(db, row)
+        await direct_connection.sync_source(db, row)
     await prune_unused_sources(
         db,
         admin.id,
@@ -370,8 +370,14 @@ async def test_connection(connection_id: UUID, admin: Admin, db: Database):
     except AdapterError as error:
         raise adapter_http_error(error) from error
     row = await downloaders.transfer_connection(db, connection_id)
-    if row.enabled and row.status == "connected":
+    if row.kind in downloaders.DIRECT_KINDS:
+        from app.domain import direct_connection
+
+        await direct_connection.sync_source(db, row)
+    connected = row.enabled and row.status == "connected"
+    if connected:
         await enqueue(db, "organization.verify-download-routes", user_id=str(user_id))
+    if connected or row.kind in downloaders.DIRECT_KINDS:
         await db.commit()
     return view(row, await import_sources(db))
 

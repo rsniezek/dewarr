@@ -4869,10 +4869,10 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Chomikuj Folder Url
-     * @description Resolve the chomikuj.pl web directory for a saved folder result.
+     * Direct Folder Url
+     * @description Resolve a direct sidecar's public folder location, when it has one.
      */
-    get: operations["chomikuj_folder_url_api_source_searches__search_id__results__result_id__folder_url_get"];
+    get: operations["direct_folder_url_api_source_searches__search_id__results__result_id__folder_url_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -6703,11 +6703,8 @@ export interface components {
     BookData: {
       /** Rating */
       rating?: number | null;
-      /**
-       * Provider
-       * @enum {string}
-       */
-      provider: "hardcover" | "openlibrary" | "audible" | "custom";
+      /** Provider */
+      provider: string;
       /** External Id */
       external_id: string;
       /** Title */
@@ -6996,98 +6993,6 @@ export interface components {
       items: components["schemas"]["ListChoice"][];
       /** Next Cursor */
       next_cursor?: number | null;
-    };
-    /** ChomikujFile */
-    ChomikujFile: {
-      /** File Id */
-      file_id: string;
-      /** Name */
-      name: string;
-      /** Size Bytes */
-      size_bytes: number;
-    };
-    /** ChomikujFolderUrlView */
-    ChomikujFolderUrlView: {
-      /** Source Id */
-      source_id: string;
-      /** Account Name */
-      account_name?: string | null;
-      /** Path */
-      path?: string[];
-      /** Web Url */
-      web_url: string;
-    };
-    /**
-     * ChomikujRelease
-     * @description One chomikuj folder (or single file) as a source observation.
-     */
-    ChomikujRelease: {
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      source: "chomikuj";
-      /** Source Id */
-      source_id: string;
-      /** Indexer Id */
-      indexer_id?: string | null;
-      /** Raw Title */
-      raw_title: string;
-      /** Medium */
-      medium?: ("ebook" | "audio") | null;
-      /** Authors */
-      authors?: string[];
-      /** Narrators */
-      narrators?: string[];
-      /** Language */
-      language?: string | null;
-      /** Formats */
-      formats?: string[];
-      /** Size Bytes */
-      size_bytes?: number | null;
-      /** Seeders */
-      seeders?: number | null;
-      /** Description */
-      description?: string | null;
-      /** Coverage */
-      coverage?: components["schemas"]["CoverageClaim"][];
-      /**
-       * Protocol
-       * @default direct
-       * @constant
-       */
-      protocol: "direct";
-      /** Details */
-      details?: {
-        [key: string]: unknown;
-      };
-      /** Title */
-      title: string;
-      /**
-       * Observed At
-       * Format: date-time
-       */
-      observed_at: string;
-      /** Folder Id */
-      folder_id?: string | null;
-      /** Folder Name */
-      folder_name?: string | null;
-      /** Account Id */
-      account_id?: string | null;
-      /** Files */
-      files?: components["schemas"]["ChomikujFile"][];
-      /**
-       * Size Exact
-       * @default false
-       */
-      size_exact: boolean;
-      /**
-       * Acquisition Supported
-       * @default true
-       */
-      acquisition_supported: boolean;
-      /** Limitation */
-      limitation?: string | null;
     };
     /** ClaimInput */
     ClaimInput: {
@@ -7973,6 +7878,17 @@ export interface components {
       /** Selected */
       selected: number;
     };
+    /** CustomProviderView */
+    CustomProviderView: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Languages */
+      languages?: string[];
+      /** Role */
+      role: string;
+    };
     /** DecisionInput */
     DecisionInput: {
       /**
@@ -8149,6 +8065,103 @@ export interface components {
       server_kind: string;
       /** Client Routes */
       client_routes?: components["schemas"]["ClientRouteView"][];
+    };
+    /** DirectFile */
+    DirectFile: {
+      /** File Id */
+      file_id: string;
+      /** Name */
+      name: string;
+      /** Size Bytes */
+      size_bytes: number;
+    };
+    /** DirectFolderUrlView */
+    DirectFolderUrlView: {
+      /** Source Id */
+      source_id: string;
+      /** Account Name */
+      account_name?: string | null;
+      /** Path */
+      path?: string[];
+      /** Web Url */
+      web_url: string;
+    };
+    /**
+     * DirectRelease
+     * @description One sidecar folder (or single file) as a source observation.
+     */
+    DirectRelease: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      source: "direct";
+      /** Source Id */
+      source_id: string;
+      /** Indexer Id */
+      indexer_id?: string | null;
+      /** Raw Title */
+      raw_title: string;
+      /** Medium */
+      medium?: ("ebook" | "audio") | null;
+      /** Authors */
+      authors?: string[];
+      /** Narrators */
+      narrators?: string[];
+      /** Language */
+      language?: string | null;
+      /** Formats */
+      formats?: string[];
+      /** Size Bytes */
+      size_bytes?: number | null;
+      /** Seeders */
+      seeders?: number | null;
+      /** Description */
+      description?: string | null;
+      /** Coverage */
+      coverage?: components["schemas"]["CoverageClaim"][];
+      /**
+       * Protocol
+       * @default direct
+       * @constant
+       */
+      protocol: "direct";
+      /** Details */
+      details?: {
+        [key: string]: unknown;
+      };
+      /**
+       * Provider
+       * @default direct
+       */
+      provider: string;
+      /** Title */
+      title: string;
+      /**
+       * Observed At
+       * Format: date-time
+       */
+      observed_at: string;
+      /** Folder Id */
+      folder_id?: string | null;
+      /** Folder Name */
+      folder_name?: string | null;
+      /** Account Id */
+      account_id?: string | null;
+      /** Files */
+      files?: components["schemas"]["DirectFile"][];
+      /**
+       * Size Exact
+       * @default false
+       */
+      size_exact: boolean;
+      /**
+       * Acquisition Supported
+       * @default true
+       */
+      acquisition_supported: boolean;
+      /** Limitation */
+      limitation?: string | null;
     };
     /** DiscoverInput */
     DiscoverInput: {
@@ -8451,7 +8464,7 @@ export interface components {
         | "deluge"
         | "sabnzbd"
         | "nzbget"
-        | "chomikuj";
+        | "direct";
       /**
        * Name
        * @default qBittorrent
@@ -8514,7 +8527,7 @@ export interface components {
         | "sabnzbd"
         | "nzbget"
         | "slskd"
-        | "chomikuj";
+        | "direct";
       /** Name */
       name: string;
       /** Base Url */
@@ -10623,6 +10636,8 @@ export interface components {
     MetadataCapabilities: {
       /** Custom Metadata */
       custom_metadata: boolean;
+      /** Custom Providers */
+      custom_providers?: components["schemas"]["CustomProviderView"][];
       /** Audible Region */
       audible_region: string;
       /** Proxy Configured */
@@ -10648,9 +10663,8 @@ export interface components {
       /**
        * Primary
        * @default hardcover
-       * @enum {string}
        */
-      primary: "hardcover" | "openlibrary";
+      primary: string;
       /**
        * Automatic Enrichment
        * @default true
@@ -10704,11 +10718,8 @@ export interface components {
     };
     /** MetadataSearchPage */
     MetadataSearchPage: {
-      /**
-       * Provider
-       * @enum {string}
-       */
-      provider: "hardcover" | "openlibrary" | "audible" | "custom";
+      /** Provider */
+      provider: string;
       /** Items */
       items: components["schemas"]["BookData"][];
       /** Page */
@@ -11845,6 +11856,8 @@ export interface components {
       torrent_downloader_id?: string | null;
       /** Usenet Downloader Id */
       usenet_downloader_id?: string | null;
+      /** Direct Downloader Id */
+      direct_downloader_id?: string | null;
       /** Ebook Destination Id */
       ebook_destination_id?: string | null;
       /** Audio Destination Id */
@@ -12048,6 +12061,8 @@ export interface components {
       supports_pagination: boolean;
       /** Categories */
       categories: number[];
+      /** Language */
+      language?: string | null;
       /** Native Mam */
       native_mam: boolean;
       /**
@@ -12322,7 +12337,7 @@ export interface components {
         | components["schemas"]["ProwlarrRelease"]
         | components["schemas"]["ABBRelease"]
         | components["schemas"]["SlskdRelease"]
-        | components["schemas"]["ChomikujRelease"];
+        | components["schemas"]["DirectRelease"];
       assessment: components["schemas"]["ReleaseAssessment"];
       /**
        * Expires At
@@ -12965,6 +12980,8 @@ export interface components {
       torrent_downloader_id?: string | null;
       /** Usenet Downloader Id */
       usenet_downloader_id?: string | null;
+      /** Direct Downloader Id */
+      direct_downloader_id?: string | null;
       /** Ebook Destination Id */
       ebook_destination_id?: string | null;
       /** Audio Destination Id */
@@ -13606,6 +13623,8 @@ export interface components {
       kind: string;
       /** Query */
       query: string;
+      /** Language */
+      language?: string | null;
       /** Evidence */
       evidence: components["schemas"]["SearchQueryEvidence"][];
     };
@@ -13615,6 +13634,8 @@ export interface components {
       key: string;
       /** Name */
       name: string;
+      /** Source Type */
+      source_type?: string | null;
       /** State */
       state: string;
       /**
@@ -14437,7 +14458,7 @@ export interface components {
         | components["schemas"]["ProwlarrRelease"]
         | components["schemas"]["ABBRelease"]
         | components["schemas"]["SlskdRelease"]
-        | components["schemas"]["ChomikujRelease"];
+        | components["schemas"]["DirectRelease"];
       /**
        * Dispatch Available
        * @default false
@@ -14585,11 +14606,8 @@ export interface components {
       work_id?: string | null;
       /** Revision */
       revision?: string | null;
-      /**
-       * Provider
-       * @enum {string}
-       */
-      provider: "hardcover" | "openlibrary" | "audible" | "custom";
+      /** Provider */
+      provider: string;
       /** External Id */
       external_id: string;
       /** Title */
@@ -15347,11 +15365,8 @@ export interface components {
     };
     /** MatchInput */
     app__api__metadata__MatchInput: {
-      /**
-       * Provider
-       * @enum {string}
-       */
-      provider: "hardcover" | "openlibrary" | "audible" | "custom";
+      /** Provider */
+      provider: string;
       /** External Id */
       external_id: string;
       /**
@@ -22076,8 +22091,7 @@ export interface operations {
     parameters: {
       query: {
         q: string;
-        provider?:
-          "automatic" | "hardcover" | "openlibrary" | "audible" | "custom";
+        provider?: string;
         page?: number;
       };
       header?: never;
@@ -22111,7 +22125,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        provider: "hardcover" | "openlibrary" | "audible" | "custom";
+        provider: string;
         external_id: string;
       };
       cookie?: never;
@@ -22207,7 +22221,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        provider: "hardcover" | "openlibrary" | "audible" | "custom";
+        provider: string;
         external_id: string;
       };
       cookie?: never;
@@ -25496,7 +25510,7 @@ export interface operations {
       };
     };
   };
-  chomikuj_folder_url_api_source_searches__search_id__results__result_id__folder_url_get: {
+  direct_folder_url_api_source_searches__search_id__results__result_id__folder_url_get: {
     parameters: {
       query?: never;
       header?: never;
@@ -25514,7 +25528,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ChomikujFolderUrlView"];
+          "application/json": components["schemas"]["DirectFolderUrlView"];
         };
       };
       /** @description Validation Error */

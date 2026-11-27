@@ -1,9 +1,9 @@
 /**
- * Polish-edition evidence carried by a chomikuj release.
+ * Alternate-language edition evidence carried by a source release.
  *
  * A translated edition is not identity-matched by its title (dewarr never
  * pretends "Bratobójca" is "Kinslayer"), so the resolver records what it linked
- * the folder to. The backend stores it in `details["edition_resolution"]`, a
+ * the release to. The backend stores it in `details["edition_resolution"]`, a
  * free-form dict in the API schema, so the shape is validated here rather than
  * trusted.
  */
@@ -48,11 +48,11 @@ export function matchBasisLabel(value: string | null | undefined): string {
   return MATCH_BASIS[value] ?? value.replaceAll("-", " ");
 }
 
-/** Why a source result appeared: the catalog title or a Polish edition term. */
+/** Why a source result appeared: the catalog title or an edition term. */
 export function queryKeyLabel(value: string): string {
   if (value === "book") return "catalog title";
-  if (value.startsWith("edition:title")) return "Polish edition title";
-  if (value.startsWith("edition:series")) return "Polish edition series";
+  if (value.startsWith("edition:title")) return "translated edition title";
+  if (value.startsWith("edition:series")) return "translated edition series";
   if (value.startsWith("edition:author")) return "author";
   if (value.startsWith("series")) return "catalog series";
   return value.replaceAll(":", " ");
@@ -60,7 +60,7 @@ export function queryKeyLabel(value: string): string {
 
 /** Human label for a resolved edition, e.g. `“Bratobójca” of “Kinslayer”`. */
 export function editionLabel(edition: EditionResolution): string {
-  const title = edition.title || "Polish edition";
+  const title = edition.title || "translated edition";
   return edition.original_title
     ? `“${title}” of “${edition.original_title}”`
     : `“${title}”`;

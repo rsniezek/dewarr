@@ -16,11 +16,20 @@ def roots(source_order: list[str]) -> list[str]:
 
 def search_order(source_order: list[str], connected: set[str]) -> list[str]:
     """Priority roots that are connected, then any other connected source."""
-    ordered = [root for root in roots(source_order) if root in connected]
+    ordered: list[str] = []
+
+    def add(key: str) -> None:
+        if key in connected and key not in ordered:
+            ordered.append(key)
+
+    for item in source_order:
+        root = item.split(":", 1)[0]
+        matches = [key for key in connected if key == item or key.split(":", 1)[0] == root]
+        for key in sorted(matches):
+            add(key)
     for key in sorted(connected):
-        root = key.split(":", 1)[0]
-        if root not in ordered:
-            ordered.append(root)
+        if key not in ordered:
+            ordered.append(key)
     return ordered
 
 

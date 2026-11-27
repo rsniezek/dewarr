@@ -173,7 +173,7 @@ async def test_connection(user_id):
         raise failure
 
 
-async def search(user_id, argument, *, expected_generation):
+async def search(user_id, argument, *, expected_generation, extra_queries=None):
     token = uuid4()
     async with session_factory()() as db, db.begin():
         await transaction_lock(db, "source:slskd")
@@ -205,6 +205,44 @@ async def search(user_id, argument, *, expected_generation):
                 authors=argument["authors"],
                 observed_at=argument["observed_at"],
             )
+            # Soulseek has no declared index language. Alternate-language
+            # edition terms are additional queries, bounded so one search
+            # cannot exhaust the source lease. Results keep per-term
+            # provenance instead of pretending the catalog query found them.
+            for term in (extra_queries or [])[:2]:
+                try:
+                    found = await client.search(
+                        str(term.get("query") or ""),
+                        title=argument["title"],
+                        authors=argument["authors"],
+                        observed_at=argument["observed_at"],
+                    )
+                except AdapterError:
+                    # The catalog-title search already succeeded; a translated
+                    # term failing must not hide its results.
+                    continue
+                by_id = {item.source_id: item for item in releases}
+                key = str(term.get("key") or "edition")
+                for item in found:
+                    existing = by_id.get(item.source_id)
+                    if existing is None:
+                        by_id[item.source_id] = item.model_copy(
+                            update={
+                                "details": {
+                                    **item.details,
+                                    "query_keys": [key],
+                                }
+                            }
+                        )
+                    else:
+                        recorded = existing.details.get("query_keys")
+                        keys = sorted(
+                            {*(recorded if isinstance(recorded, list) else []), "book", key}
+                        )
+                        by_id[item.source_id] = existing.model_copy(
+                            update={"details": {**existing.details, "query_keys": keys}}
+                        )
+                releases = list(by_id.values())
     except AdapterError as error:
         failure = error
     async with session_factory()() as db, db.begin():

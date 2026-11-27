@@ -67,8 +67,10 @@ are never returned in capabilities, snapshots, or job payloads.
 | `BOOK_AUDIBLE_REGION` | `us` (default), `uk`, `au`, `ca`, `de`, `es`, `fr`, `in`, `it`, `jp` |
 | `BOOK_NYT_API_KEY` | Books API key from the New York Times; enable Books API access on that key |
 | `BOOK_METADATA_PROXY_URL` | Optional HTTP(S) forward proxy; user/password may be included |
-| `BOOK_CUSTOM_METADATA_URL` | Optional administrator-managed HTTP(S) endpoint, including local services; no URL credentials/query/fragment |
+| `BOOK_CUSTOM_METADATA_URL` | Legacy single administrator-managed HTTP(S) endpoint, including local services; no URL credentials/query/fragment |
 | `BOOK_CUSTOM_METADATA_TOKEN` | Optional bearer token sent only to that endpoint |
+| `BOOK_CUSTOM_METADATA_PROVIDERS` | JSON list of named ABS-compatible providers: `id`, `name`, `url`, optional `token`, `role` (`primary`/`supplemental`) and `languages` |
+| `BOOK_LUBIMYCZYTAC_URL` / `BOOK_LUBIMYCZYTAC_TOKEN` | Deprecated single-provider aliases; they register a `custom:lc` provider with `pl` editions until replaced by `BOOK_CUSTOM_METADATA_PROVIDERS` |
 
 The metadata proxy applies to Hardcover, Open Library, Audible, Audnexus, NYT, custom
 metadata, and catalog-cover downloads. A proxy failure never falls back to a direct
@@ -76,6 +78,28 @@ connection. Library/download connections and existing Goodreads/Libro.fm scraper
 their own network behavior; this setting does not reroute the whole application.
 Marketplace, language, and proxy are independent choices. Custom cover hosts remain
 restricted to the existing vetted image-host allowlist.
+
+Named providers use the `custom:<id>` namespace (for example `custom:lc`), so two
+providers keep separate cache entries, work links and diagnostics. A provider with
+`languages` is also used by the shared source query plan: its resolved title and series
+become alternate-language search terms for Prowlarr indexers and direct sidecars that
+declared a matching language. Provider-specific parsing stays in the provider; dewarr
+only knows the ABS search shape and the language it was configured for.
+
+Example:
+
+```json
+[
+  {
+    "id": "lc",
+    "name": "Regional catalog",
+    "url": "http://127.0.0.1:3011",
+    "token": "...",
+    "role": "supplemental",
+    "languages": ["pl"]
+  }
+]
+```
 
 The custom adapter implements the Audiobookshelf-style `GET /search?query=...` response:
 

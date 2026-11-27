@@ -49,3 +49,53 @@ def test_legacy_search_checkpoints_relax_but_new_defaults_and_custom_terms_stay_
     assert book_queries(
         {"title": "Harbor: Volume Two", "authors": ["Writer"]}, "Harbor: Volume Two Writer"
     ) == ["Harbor: Volume Two Writer", "Harbor: Volume Two"]
+
+
+async def test_alternate_language_terms_precede_series_and_keep_their_language(monkeypatch):
+    from uuid import uuid4
+
+    from app.domain import edition_queries, source_queries
+
+    class Empty:
+        def all(self):
+            return []
+
+    class FakeDb:
+        async def scalars(self, statement):
+            return []
+
+        async def execute(self, statement):
+            return Empty()
+
+    async def fake_plan(work, medium):
+        return {
+            "failed": False,
+            "matches": [],
+            "providers": ["custom:lc"],
+            "languages": ["pl"],
+            "queries": [
+                {
+                    "key": "edition:title:0",
+                    "kind": "edition",
+                    "query": "Bratobójca",
+                    "language": "pl",
+                    "evidence": [{"provider": "custom:lc"}],
+                }
+            ],
+            "warnings": [],
+        }
+
+    monkeypatch.setattr(edition_queries, "plan", fake_plan)
+    plan = await source_queries.plan(
+        FakeDb(),
+        SimpleNamespace(id=uuid4(), role="member"),
+        SimpleNamespace(id=uuid4(), title="Kinslayer", authors=["Jay Kristoff"]),
+        "Kinslayer",
+        True,
+        medium="audio",
+    )
+
+    assert [term["query"] for term in plan["queries"]] == ["Kinslayer", "Bratobójca"]
+    assert plan["queries"][1]["language"] == "pl"
+    assert plan["edition_languages"] == ["pl"]
+    assert plan["edition_providers"] == ["custom:lc"]

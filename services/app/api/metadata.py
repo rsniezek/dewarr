@@ -11,11 +11,11 @@ from sqlalchemy import case, exists, func, or_, select
 
 from app.adapters.catalog_providers import Hardcover, OpenLibrary
 from app.adapters.catalog_types import (
-    CATALOG_PROVIDERS,
     BookData,
     Provider,
     SearchPage,
     SeriesData,
+    provider_scope,
 )
 from app.adapters.contracts import AdapterError, FailureKind
 from app.adapters.hardcover_authors import AuthorPage
@@ -125,6 +125,10 @@ async def current_actor(db, user_id, *, edit=False, admin=False):
 async def provider_call(
     db, user_id, provider, operation, *args, force=False, background=False, expected_generation=None
 ):
+    from app.domain.metadata_providers import is_custom
+
+    if provider not in {"hardcover", "openlibrary", "audible"} and not is_custom(provider):
+        raise HTTPException(422, "Unknown metadata provider")
     token, generation = None, None
     if provider == "hardcover":
         account = await db.get(CatalogAccount, user_id)
@@ -157,17 +161,19 @@ async def provider_call(
         from app.adapters.audible import Audible
         from app.adapters.custom_metadata import CustomMetadata, remember
 
-        adapter = {
-            "hardcover": Hardcover,
-            "openlibrary": OpenLibrary,
-            "audible": Audible,
-            "custom": CustomMetadata,
-        }[provider](gateway.request)
+        if is_custom(provider):
+            adapter = CustomMetadata(gateway.request, provider)
+        else:
+            adapter = {
+                "hardcover": Hardcover,
+                "openlibrary": OpenLibrary,
+                "audible": Audible,
+            }[provider](gateway.request)
         try:
             async with asyncio.timeout(60):
                 value = await getattr(adapter, operation)(*args)
-                if provider == "custom" and operation == "search" and not gateway.stale:
-                    await remember(value)
+                if is_custom(provider) and operation == "search" and not gateway.stale:
+                    await remember(value, provider)
         except TimeoutError as error:
             raise AdapterError(
                 FailureKind.TIMEOUT, "The catalog lookup took too long. Retry it."
@@ -313,8 +319,16 @@ async def known_works(db, user, provider, external_ids, books=None):
     }
 
 
+class CustomProviderView(BaseModel):
+    id: str
+    name: str
+    languages: list[str] = Field(default_factory=list)
+    role: str
+
+
 class MetadataCapabilities(BaseModel):
     custom_metadata: bool
+    custom_providers: list[CustomProviderView] = Field(default_factory=list)
     audible_region: str
     proxy_configured: bool
     nyt_configured: bool
@@ -323,10 +337,21 @@ class MetadataCapabilities(BaseModel):
 @router.get("/capabilities", response_model=MetadataCapabilities)
 async def capabilities(user: CurrentUser):
     from app.config import get_settings
+    from app.domain.metadata_providers import configured
 
     settings = get_settings()
+    providers = configured()
     return MetadataCapabilities(
-        custom_metadata=bool(settings.custom_metadata_url),
+        custom_metadata=bool(providers),
+        custom_providers=[
+            CustomProviderView(
+                id=item.provider,
+                name=item.name,
+                languages=item.languages,
+                role=item.role,
+            )
+            for item in providers
+        ],
         audible_region=settings.audible_region,
         proxy_configured=bool(settings.metadata_proxy_url),
         nyt_configured=bool(settings.nyt_api_key),
@@ -338,7 +363,7 @@ async def search(
     user: CurrentUser,
     db: Database,
     q: str = Query(min_length=1, max_length=300),
-    provider: Literal["automatic", "hardcover", "openlibrary", "audible", "custom"] = "automatic",
+    provider: str = "automatic",
     page: int = Query(default=1, ge=1, le=100),
 ):
     if not q.strip():
@@ -349,7 +374,13 @@ async def search(
     language = settings.language if settings.filter_language else None
     if provider == "automatic":
         account = await db.get(CatalogAccount, user_id)
-        selected = settings.primary if account and account.enabled else "openlibrary"
+        selected = (
+            settings.primary
+            if settings.primary.startswith("custom:")
+            else settings.primary
+            if account and account.enabled
+            else "openlibrary"
+        )
     warning = None
     try:
         result, stale, warning = await provider_call(
@@ -366,12 +397,12 @@ async def search(
         except AdapterError as fallback_error:
             raise adapter_http_error(fallback_error) from fallback_error
     if provider == "automatic" and page == 1 and not result.items and not stale:
-        from app.config import get_settings
+        from app.domain.metadata_providers import provider_ids
 
         for fallback in [
             *(["openlibrary"] if result.provider != "openlibrary" else []),
             "audible",
-            *(["custom"] if get_settings().custom_metadata_url else []),
+            *provider_ids(),
         ]:
             try:
                 candidate, fallback_stale, _ = await provider_call(
@@ -827,7 +858,7 @@ async def work_metadata(
             .where(
                 visible_origin_work(user),
                 WorkMetadataSource.work_id.in_(members),
-                WorkMetadataSource.provider.in_(CATALOG_PROVIDERS),
+                provider_scope(WorkMetadataSource.provider),
                 WorkMetadataSource.accepted.is_(True),
             )
             .order_by(WorkMetadataSource.provider, WorkMetadataSource.external_id)
@@ -868,7 +899,7 @@ async def work_metadata(
             ProviderObject.version_id == Version.id,
             ProviderObject.kind == "edition",
             WorkMetadataSource.accepted.is_(True),
-            WorkMetadataSource.provider.in_(CATALOG_PROVIDERS),
+            provider_scope(WorkMetadataSource.provider),
         )
     )
     from app.importing.file_editions import FILE_EDITION_PROVIDER

@@ -134,8 +134,8 @@ async def persist_file_list(user_id, release, generation):
         return row.id
 
 
-# Torrent and NZB artifacts store their original file; direct sources (slskd,
-# chomikuj) freeze a JSON file list under the same digest contract.
+# Torrent and NZB artifacts store their original file; direct sources freeze a
+# JSON file list under the same digest contract.
 CONTENT_KEYS = ("torrent", "nzb", "manifest")
 
 

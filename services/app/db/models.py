@@ -352,6 +352,12 @@ class SourceConnection(Base):
 
     __tablename__ = "source_connections"
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # "native" for built-in source adapters, "direct" for a sidecar.
+    source_type: Mapped[str] = mapped_column(String(40), default="native", server_default="native")
+    integration_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("integrations.id"), index=True, nullable=True
+    )
     base_url: Mapped[str] = mapped_column(Text)
     proxy_url: Mapped[str | None] = mapped_column(Text)
     proxy_fallback_direct: Mapped[bool] = mapped_column(

@@ -8,6 +8,7 @@ from app.adapters.prowlarr import (
     ProwlarrClient,
     ProwlarrSearch,
     category_medium,
+    declared_language,
     search_categories,
 )
 from tests.prowlarr_fixture import indexer, release
@@ -581,3 +582,11 @@ async def test_prowlarr_search_omits_categories_when_the_indexer_has_none():
             ProwlarrSearch(q="Sądny dzień", indexer_id=10, medium="audio", categories=[])
         )
     assert "categories" not in calls[0].url.params
+
+
+def test_indexer_language_is_normalized_and_unknown_is_not_english():
+    assert declared_language("pl-PL") == "pl"
+    assert declared_language("Polish") == "pl"
+    assert declared_language("en-US") == "en"
+    assert declared_language(None) is None
+    assert declared_language("") is None

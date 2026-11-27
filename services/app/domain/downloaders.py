@@ -25,9 +25,9 @@ from app.security import decrypt_secrets
 
 TORRENT_KINDS = {"qbittorrent", "transmission", "deluge"}
 USENET_KINDS = {"sabnzbd", "nzbget"}
-# Integrations that own their transfer end to end (no external daemon state
-# machine to poll): chomikujd streams the file list itself.
-DIRECT_KINDS = {"chomikuj"}
+# Integrations that own their transfer end to end (no torrent/NZB daemon state
+# machine to poll): a direct sidecar streams the frozen file list itself.
+DIRECT_KINDS = {"direct"}
 DOWNLOAD_KINDS = {*TORRENT_KINDS, *USENET_KINDS}
 TRANSFER_KINDS = {*DOWNLOAD_KINDS, "slskd", *DIRECT_KINDS}
 CONFIGURABLE_KINDS = {*DOWNLOAD_KINDS, *DIRECT_KINDS}
@@ -317,9 +317,9 @@ async def test_connection(user_id, connection_id):
                 endpoint, credentials.get("username", ""), credentials.get("password", "")
             )
         elif kind in DIRECT_KINDS:
-            from app.adapters.chomikuj import ChomikujClient
+            from app.adapters.direct import DirectClient
 
-            client = ChomikujClient(endpoint, credentials.get("token", ""))
+            client = DirectClient(endpoint, credentials.get("token", ""))
         else:
             client = QbitClient(endpoint, credentials["username"], credentials["password"])
         async with asyncio.timeout(TEST_TIMEOUT), client:

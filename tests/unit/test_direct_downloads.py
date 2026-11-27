@@ -281,7 +281,7 @@ def test_manifest_descriptor_freezes_the_exact_sidecar_list():
 
     descriptor, content, files = manifest_descriptor(release, manifest)
 
-    assert descriptor.parser == "chomikuj-file-list"
+    assert descriptor.parser == "direct-file-list"
     assert descriptor.name == "Wojna Lotosowa-02.Bratobójca"
     assert [(item.path, item.size_bytes) for item in descriptor.files] == [
         ("Wojna Lotosowa-02.Bratobójca/01.mp3", 1048577),

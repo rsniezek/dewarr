@@ -114,6 +114,11 @@ def protocol_rejection(protocol):
         )
     if protocol == "soulseek":
         return "Connect and test Soulseek before downloading this folder"
+    if protocol == "direct":
+        return (
+            "No ready direct downloader. Connect and test a direct sidecar, its download "
+            "folder, and the import destination in Settings."
+        )
     return (
         "No ready torrent download route. Check your torrent client, its download folder, "
         "and the import destination in Settings."
@@ -476,7 +481,7 @@ async def candidates(db, operation, work, profile, rule, version):
         release = release_value(row)
         verified = operation.payload.get("verified", {}).get(str(row.id))
         if verified:
-            release = type(release).model_validate(verified["release"])
+            release = release_value(row.source_key, verified["release"])
         problems = eligibility(
             release,
             operation.payload["work"],
@@ -560,14 +565,14 @@ async def resolve_candidate(
         release = release_value(row)
         identifier = await persist_file_list(owner_id, release, row.source_generation)
         return identifier, release
-    if row.source_key == "chomikuj":
-        # The search sizes are KB-rounded; resolve the byte-exact list through
-        # the sidecar before the transfer is frozen.
-        from app.domain.chomikuj_connection import persist_manifest
+    release = release_value(row)
+    if getattr(release, "protocol", None) == "direct":
+        # Search sizes are estimates; resolve the byte-exact list through the
+        # sidecar before the transfer is frozen.
+        from app.domain.direct_connection import persist_manifest
 
-        release = release_value(row)
         identifier, frozen_release = await persist_manifest(
-            owner_id, release, row.source_generation
+            owner_id, row.source_key, release, row.source_generation
         )
         return identifier, frozen_release
     if row.source_key == "audiobookbay":
@@ -575,7 +580,7 @@ async def resolve_candidate(
 
         return await resolve_abb(
             owner_id,
-            release_value(row),
+            release,
             expected_generation=row.source_generation,
             downloader_id=downloader_id,
             downloader_generation=downloader_generation,
@@ -590,7 +595,6 @@ async def resolve_candidate(
             expected_generation=row.source_generation,
         )
     else:
-        release = release_value(row)
         reference = decrypt_secrets(row.encrypted_reference).get("link")
         if not reference:
             label = "NZB" if getattr(release, "protocol", None) == "nzb" else "torrent"
@@ -786,7 +790,7 @@ async def run(identifier):
             fresh = release_value(row)
         elif cached:
             artifact_id = UUID(cached["artifact_id"])
-            fresh = type(release_value(row)).model_validate(cached["release"])
+            fresh = release_value(row.source_key, cached["release"])
         else:
             async with asyncio.timeout(180):
                 if row.source_key == "audiobookbay":
@@ -1043,7 +1047,7 @@ async def run(identifier):
                     "formats": sorted(
                         (
                             set(fresh.formats)
-                            if fresh.protocol == "nzb"
+                            if fresh.protocol in {"nzb", "direct"}
                             else {
                                 PurePosixPath(f.path).suffix.lower().lstrip(".")
                                 for f in descriptor.files

@@ -86,8 +86,10 @@ def eligibility(
     elif release.protocol == "nzb":
         unknown_allowed = False
     elif release.protocol == "direct":
-        # A direct source (chomikuj) transfers its own frozen file list; there
-        # is no swarm and no seeder count to require.
+        # A direct source transfers its own frozen file list; there is no swarm
+        # and no seeder count to require.
+        if getattr(release, "acquisition_supported", True) is False:
+            reasons.append("The direct source reports this release as not downloadable")
         unknown_allowed = False
     else:
         unknown_allowed = (
@@ -150,7 +152,7 @@ def eligibility(
             )
         return list(dict.fromkeys(reasons))
     if release.protocol == "direct":
-        # chomikuj's frozen list holds the sidecar's byte-exact paths. They are
+        # A direct frozen list holds the sidecar's byte-exact paths. They are
         # often extensionless, and archives are extracted next to them, so the
         # torrent extension rules cannot classify this release. The listing's
         # reported formats and medium are the source evidence; the importer

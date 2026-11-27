@@ -91,7 +91,7 @@ PART = re.compile(r"^part\s*(\d+)$", re.I)
 def sniff_extension(fd) -> str:
     """Identify common media by magic bytes when the upload has no suffix.
 
-    chomikuj names are frequently extensionless ("Matt Dinniman - Dungeon
+    Direct-sidecar names are frequently extensionless ("Matt Dinniman - Dungeon
     Crawler Carl"), and the sidecar reports the type separately from the name.
     Inspection must not hand every such file to "review as media or extra".
     """

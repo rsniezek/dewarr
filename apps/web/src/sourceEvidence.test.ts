@@ -16,7 +16,7 @@ const RESOLUTION = {
   confidence: "corroborated",
 };
 
-test("a release without edition evidence is not a Polish edition", () => {
+test("a release without edition evidence is not a translated edition", () => {
   assert.equal(editionResolution(undefined), null);
   assert.equal(editionResolution(null), null);
   assert.equal(editionResolution("Bratobójca"), null);
@@ -51,13 +51,13 @@ test("the edition label names both sides of the link", () => {
     "“Bratobójca” of “Kinslayer”",
   );
   assert.equal(editionLabel({ title: "Bratobójca" }), "“Bratobójca”");
-  assert.equal(editionLabel({}), "“Polish edition”");
+  assert.equal(editionLabel({}), "“translated edition”");
 });
 
 test("query provenance is explained instead of exposing plan keys", () => {
   assert.equal(queryKeyLabel("book"), "catalog title");
-  assert.equal(queryKeyLabel("edition:title:0"), "Polish edition title");
-  assert.equal(queryKeyLabel("edition:series:1"), "Polish edition series");
+  assert.equal(queryKeyLabel("edition:title:0"), "translated edition title");
+  assert.equal(queryKeyLabel("edition:series:1"), "translated edition series");
   assert.equal(queryKeyLabel("series:0"), "catalog series");
   assert.equal(queryKeyLabel("other:key"), "other key");
 });
