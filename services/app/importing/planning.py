@@ -29,7 +29,7 @@ from app.importing.grouping import current_grouping
 from app.importing.inspection import InspectedFile
 from app.importing.match_evidence import isbn_key
 from app.importing.matching import GroupMatch, match_group
-from app.importing.metadata import ExportMetadata, initial_sidecars
+from app.importing.metadata import ExportMetadata, edition_description, initial_sidecars
 from app.importing.naming import (
     ImportGroup,
     ImportPlan,
@@ -333,7 +333,7 @@ async def freeze_plan(db, admin, inspection_id: UUID, body: FreezeInput):
                 ExportMetadata(
                     medium=version.medium,
                     naming=groups[-1].metadata,
-                    description=work.description,
+                    description=edition_description(work, version, releases),
                 )
             )
         except ValueError as error:

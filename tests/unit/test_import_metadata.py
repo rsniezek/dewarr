@@ -1,10 +1,16 @@
 import json
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from defusedxml.ElementTree import fromstring
 
-from app.importing.metadata import ExportMetadata, initial_sidecars, valid_isbn
+from app.importing.metadata import (
+    ExportMetadata,
+    edition_description,
+    initial_sidecars,
+    valid_isbn,
+)
 from app.importing.naming import NamingMetadata
 
 
@@ -159,3 +165,25 @@ def test_a_part_keeps_its_label_in_the_title_so_sync_groups_it_under_the_book():
     assert title == "Dark Age (Part 2 of 3)"
     document = grimmory_sidecars(facts.model_dump(), "audio", ["Dark Age.m4b"])
     assert json.loads(document["Dark Age.metadata.json"])["metadata"]["title"] == title
+
+
+def test_polish_import_uses_a_corroborated_edition_description():
+    work = SimpleNamespace(description="English blurb", language="en")
+    version = SimpleNamespace(language="pl")
+    resolution = {
+        "confidence": "corroborated",
+        "description": "Polski opis książki.",
+    }
+    assert (
+        edition_description(work, version, [{"details": {"edition_resolution": resolution}}])
+        == "Polski opis książki."
+    )
+
+    # A possible resolution is not evidence for the file's edition.
+    resolution["confidence"] = "possible"
+    assert (
+        edition_description(work, version, [{"details": {"edition_resolution": resolution}}])
+        == "English blurb"
+    )
+    # Non-Polish imports keep the catalog description.
+    assert edition_description(work, SimpleNamespace(language="en"), []) == "English blurb"

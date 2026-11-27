@@ -61,6 +61,9 @@ class LubimyCzytacEdition(BaseModel):
     asin: str | None = None
     language: str | None = None
     language_code: str | None = None
+    # Polish blurb from the provider; used for a Polish library import instead
+    # of the English catalog description.
+    description: str | None = Field(default=None, max_length=60000)
     medium: Literal["audio", "ebook"] | None = None
     similarity: float | None = None
 
@@ -157,6 +160,7 @@ def editions_from_payload(
                 asin=str(item.get("asin") or "").strip() or None,
                 language=str(item.get("language") or "").strip() or None,
                 language_code=language_code(item.get("language")),
+                description=str(item.get("description") or "").strip() or None,
                 medium=parsed_medium,
                 similarity=(
                     float(similarity)

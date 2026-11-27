@@ -161,6 +161,7 @@ def edition_details(match: EditionMatch, work: dict[str, Any]) -> dict[str, Any]
         "isbn": edition.isbn,
         "asin": edition.asin,
         "language": edition.language_code or "pl",
+        "description": edition.description,
         "matched_by": match.matched_by,
         "confidence": "corroborated" if match.confident else "possible",
         "work_title": str(work.get("title") or ""),

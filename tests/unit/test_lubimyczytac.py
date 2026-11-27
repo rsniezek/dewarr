@@ -18,6 +18,7 @@ PROVIDER_PAYLOAD = {
             "author": "Jay Kristoff",
             "publisher": "Uroboros",
             "publishedYear": "2016",
+            "description": "Polski opis drugiego tomu.",
             "isbn": "9788383185392",
             "series": [{"series": "Wojna Lotosowa", "sequence": "2"}],
             "language": "pol",
@@ -46,6 +47,7 @@ def test_editions_parse_series_isbn_and_medium() -> None:
     assert first.authors == ["Jay Kristoff"]
     assert (first.series, first.series_index) == ("Wojna Lotosowa", "2")
     assert first.isbn == "9788383185392"
+    assert first.description == "Polski opis drugiego tomu."
     assert first.language_code == "pl"
     assert first.medium == "ebook"
     # The provider's "0" ISBN sentinel is not an identifier.

@@ -7,13 +7,40 @@ from xml.etree import ElementTree as ET
 
 from pydantic import Field, model_validator
 
+from app.domain.catalog_language import catalog_language
 from app.importing.naming import NamingMetadata, StrictModel
+
+MAX_DESCRIPTION = 60000
+
+
+def edition_description(work, version, releases):
+    """Prefer the corroborated Polish edition's blurb for a Polish import.
+
+    The catalog work often carries an English description from Hardcover even
+    when the selected edition is Polish. A corroborated Lubimy Czytać edition
+    supplies the Polish description; a possible resolution never does.
+    """
+
+    language = catalog_language(version.language or work.language)
+    if not language or language.split("-")[0] != "pl":
+        return work.description
+    for release in releases or []:
+        details = release.get("details") if isinstance(release, dict) else None
+        resolution = details.get("edition_resolution") if isinstance(details, dict) else None
+        if (
+            isinstance(resolution, dict)
+            and resolution.get("confidence") == "corroborated"
+            and isinstance(resolution.get("description"), str)
+            and resolution["description"].strip()
+        ):
+            return resolution["description"].strip()[:MAX_DESCRIPTION]
+    return work.description
 
 
 class ExportMetadata(StrictModel):
     medium: str = Field(pattern=r"^(ebook|audio)$")
     naming: NamingMetadata
-    description: str | None = Field(default=None, max_length=60000)
+    description: str | None = Field(default=None, max_length=MAX_DESCRIPTION)
     genres: list[str] = Field(default_factory=list, max_length=50)
 
     @model_validator(mode="after")
