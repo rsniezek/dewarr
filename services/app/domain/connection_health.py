@@ -115,6 +115,23 @@ async def recheck():
     return False
 
 
+async def sync_direct_source(connection_id):
+    """Copy a direct integration's health to its search source row.
+
+    A direct sidecar is configured once as a downloader. The source row only
+    mirrors that integration, so a background test must update both or the
+    source row stays stale forever.
+    """
+
+    from app.domain import direct_connection
+
+    async with session_factory()() as db, db.begin():
+        row = await db.get(Integration, connection_id, populate_existing=True)
+        if not row or row.kind != "direct":
+            return
+        await direct_connection.sync_source(db, row)
+
+
 async def run(*, only_issues=False):
     from app.config import get_settings
     from app.domain.audiobookbay_network import abb_call
@@ -176,6 +193,14 @@ async def run(*, only_issues=False):
                 await check_proxy(row.generation)
             if only_issues or row.proxy_url or due(row, now):
                 await source_call(admin_id, "test", expected_generation=row.generation)
+        elif row.source_type == "direct" and row.integration_id:
+            if only_issues or due(row, now):
+                try:
+                    await test_connection(admin_id, row.integration_id)
+                finally:
+                    # Persist the integration's new status on the source row even
+                    # when the test raised after recording a failure.
+                    await sync_direct_source(row.integration_id)
         elif only_issues or due(row, now):
             if row.key == "prowlarr":
                 await prowlarr_call(admin_id, "test", expected_generation=row.generation)
@@ -185,7 +210,11 @@ async def run(*, only_issues=False):
                 await test_slskd(admin_id)
 
     await asyncio.gather(
-        *(guarded(lambda row=row: source_check(row)) for row in sources if row.key in SOURCE_NAMES),
+        *(
+            guarded(lambda row=row: source_check(row))
+            for row in sources
+            if row.key in SOURCE_NAMES or row.source_type == "direct"
+        ),
         *(
             guarded(lambda row=row: test_connection(admin_id, row.id))
             for row in clients
