@@ -965,8 +965,22 @@ function GroupMatch({
           )}
           {!!match.candidates.length && !suggested && (
             <div className="actions">
-              {match.candidates
+              {[...match.candidates]
                 .filter((candidate) => !candidateBlocked(candidate))
+                .sort((left, right) => {
+                  const fit = (
+                    candidate: CatalogMatch["candidates"][number],
+                  ) =>
+                    candidate.satisfies_request === true
+                      ? 0
+                      : candidate.satisfies_request === false
+                        ? 2
+                        : 1;
+                  return (
+                    fit(left) - fit(right) ||
+                    left.version_id.localeCompare(right.version_id)
+                  );
+                })
                 .slice(0, 5)
                 .map((candidate) => (
                   <button
@@ -976,6 +990,9 @@ function GroupMatch({
                     onClick={() => choose(candidate)}
                   >
                     Use {candidate.version_title || candidate.title}
+                    {candidate.language
+                      ? ` · ${candidate.language.toUpperCase()}`
+                      : ""}
                     {candidate.authors.length
                       ? ` · ${candidate.authors.join(", ")}`
                       : ""}
@@ -983,6 +1000,9 @@ function GroupMatch({
                       ? ` · ${candidate.narrators.join(", ")}`
                       : ""}
                     {candidate.year ? ` · ${candidate.year}` : ""}
+                    {candidate.satisfies_request === true
+                      ? " · matches request"
+                      : ""}
                   </button>
                 ))}
             </div>
@@ -1008,15 +1028,30 @@ function GroupMatch({
                 </strong>
                 <span>
                   {candidate.version_title || candidate.title} ·{" "}
-                  {candidate.narrators.join(", ") || candidate.medium} ·{" "}
+                  {candidate.language
+                    ? candidate.language.toUpperCase()
+                    : "Language unknown"}{" "}
+                  · {candidate.narrators.join(", ") || candidate.medium} ·{" "}
                   {candidate.year || "Year unknown"}
                 </span>
                 <span>
                   {candidate.reasons.join(" · ") || "No matching identifiers"}
+                  {candidate.satisfies_request === true
+                    ? " · Matches the requested medium and language"
+                    : candidate.satisfies_request === false
+                      ? " · Does not satisfy the requested medium or language"
+                      : ""}
                 </span>
                 {candidate.conflicts.length > 0 && (
                   <span>Review: {candidate.conflicts.join(" · ")}</span>
                 )}
+                <button
+                  type="button"
+                  disabled={disabled || candidateBlocked(candidate)}
+                  onClick={() => choose(candidate)}
+                >
+                  Use this edition
+                </button>
               </div>
             ))}
             {match.truncated && (

@@ -853,9 +853,11 @@ async def statuses(db, version_ids):
 
 async def evaluate(db, library_id, version_id, rows):
     """Everything needed to plan the combine, or CombineSkipped with the reason."""
+    from app.db.models import AcquisitionSelection, DownloadAttempt, DownloadMembership
+    from app.domain.work_graph import canonical_work
     from app.importing.destination_view import view as destination_view
     from app.importing.destinations import destination_configuration
-    from app.importing.metadata import ExportMetadata, initial_sidecars
+    from app.importing.metadata import ExportMetadata, edition_description, initial_sidecars
     from app.importing.naming import NamingMetadata, media_folder, render, values_for
     from app.importing.planning import filing_series
     from app.importing.settings import current_profile
@@ -946,6 +948,16 @@ async def evaluate(db, library_id, version_id, rows):
     destination, configuration = chosen
     profile = await current_profile(db)
     series, sequence = await filing_series(db, work)
+    canonical = (await canonical_work(db, work.id)).id
+    releases = []
+    for acquisition in await db.scalars(
+        select(AcquisitionSelection)
+        .join(DownloadMembership, DownloadMembership.selection_id == AcquisitionSelection.id)
+        .join(DownloadAttempt, DownloadAttempt.id == DownloadMembership.attempt_id)
+    ):
+        origin = UUID(acquisition.frozen["origin_work_id"])
+        if (await canonical_work(db, origin)).id == canonical:
+            releases.append(acquisition.frozen.get("release") or {})
     title = parse_title_labels(version.title or work.title).title or work.title
     asin = version.identifiers.get("asin")
     try:
@@ -967,7 +979,11 @@ async def evaluate(db, library_id, version_id, rows):
             shared_library=Path(configuration["root_path"]) in await shared_library_roots(db),
         )
         sidecars = initial_sidecars(
-            ExportMetadata(medium="audio", naming=metadata, description=work.description)
+            ExportMetadata(
+                medium="audio",
+                naming=metadata,
+                description=edition_description(work, version, releases),
+            )
         )
     except ValueError as error:
         raise CombineSkipped(f"The book folder can't be named: {error}") from error

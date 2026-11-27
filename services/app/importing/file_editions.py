@@ -13,8 +13,9 @@ from app.domain.operations import transaction_lock
 from app.domain.title_matching import compatible_title
 from app.domain.visibility import visible_work
 from app.domain.work_graph import canonical_work, graph_lock
+from app.importing import request_fit
 from app.importing.grouping import current_grouping
-from app.importing.match_evidence import catalog_identifiers, group_evidence
+from app.importing.match_evidence import catalog_identifiers, group_evidence, isbn_key
 from app.importing.naming import fingerprint
 
 FILE_EDITION_PROVIDER = "file-import"
@@ -41,10 +42,13 @@ def edition_blocker(facts):
     return None
 
 
-def edition_language(work, facts):
+def edition_language(work, facts, resolution=None):
     observed = catalog_language(facts.languages[0]) if len(facts.languages) == 1 else None
+    resolved = catalog_language((resolution or {}).get("language"))
     fallback = catalog_language(work.language) if work.language else None
-    language = observed or fallback
+    # A file's own language tag is direct evidence; the resolved edition fills
+    # only what the file leaves out, and the work's language is the last resort.
+    language = observed or resolved or fallback
     if language and len(language) > 20:
         language = fallback if fallback and len(fallback) <= 20 else None
     return language
@@ -63,24 +67,32 @@ def edition_identifiers(facts):
     return identifiers
 
 
-def edition_fields(work, group, facts):
+def edition_fields(work, group, facts, resolution=None):
+    resolution = resolution or {}
     file_title = stripped_title(group.title or "")
     if file_title and display_title(file_title) == display_title(work.title):
         title = work.title
     else:
-        title = file_title or work.title
+        title = file_title or str(resolution.get("title") or "").strip() or work.title
     narrators = list(group.narrators)
     if group.medium == "audio" and not narrators:
         narrators = title_narrators(group.title or "")
+    if group.medium == "audio" and not narrators:
+        narrators = [str(name) for name in resolution.get("narrators") or []]
     if group.medium != "audio":
         narrators = []
+    identifiers = edition_identifiers(facts)
+    if not identifiers:
+        isbn = isbn_key(resolution.get("isbn"))
+        if isbn:
+            identifiers["isbn_13"] = isbn
     return {
         "title": title,
         "narrators": narrators,
-        "language": edition_language(work, facts),
+        "language": edition_language(work, facts, resolution),
         "year": facts.years[0] if len(facts.years) == 1 else None,
         "abridged": inferred_abridged(group.title, facts),
-        "identifiers": edition_identifiers(facts),
+        "identifiers": identifiers,
     }
 
 
@@ -94,7 +106,12 @@ def edition_key(work, group, fields, facts):
             "language": fields["language"],
             "year": fields["year"],
             "abridged": fields["abridged"],
-            "identifiers": sorted((item.namespace, item.value) for item in facts.identifiers),
+            # Fields, not facts: a resolution may supply the ISBN when the
+            # files carry no identifier of their own.
+            "identifiers": sorted(
+                ("isbn" if key.startswith("isbn") else "asin", str(value))
+                for key, value in fields["identifiers"].items()
+            ),
         }
     )
 
@@ -154,12 +171,32 @@ async def attach_file_edition(db, admin, inspection_id, work_id, group_key, grou
         raise HTTPException(404, "Book not found")
     if work.metadata_fields.get("identity_rejected"):
         raise HTTPException(409, "Book identity needs review")
-    from app.importing.linked_download import inspection_match
+    from app.importing.linked_download import (
+        inspection_match,
+        inspection_selection,
+        release_resolution,
+    )
 
+    selection = await inspection_selection(db, row)
+    resolution = release_resolution(selection) if selection is not None else None
     request_match = await inspection_match(db, row, group)
     if request_match and request_match.work_id == work.id and request_match.conflicts:
         raise HTTPException(409, request_match.conflicts[0])
-    fields = edition_fields(work, group, facts)
+    if resolution is not None and not (request_match and request_match.work_id == work.id):
+        # The resolution describes the requested work, not another book an
+        # administrator may deliberately create an edition for.
+        resolution = None
+    fields = edition_fields(work, group, facts, resolution=resolution)
+    if request_match and request_match.work_id == work.id:
+        rule = (selection.frozen.get("requirements") if selection is not None else None) or {}
+        if not request_fit.satisfies(
+            rule,
+            medium=group.medium,
+            language=fields["language"],
+            narrator_names=fields["narrators"],
+            abridged=fields["abridged"],
+        ):
+            raise HTTPException(422, "These files do not satisfy the requested medium or language")
     if (
         request_match
         and request_match.work_id == work.id
@@ -215,6 +252,7 @@ async def attach_file_edition(db, admin, inspection_id, work_id, group_key, grou
                 "inspection_id": str(row.id),
                 "group_key": group.key,
                 "evidence": facts.model_dump(mode="json"),
+                **({"resolution": resolution} if resolution else {}),
             },
             match_status="matched",
         )

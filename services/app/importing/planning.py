@@ -29,7 +29,7 @@ from app.importing.grouping import current_grouping
 from app.importing.inspection import InspectedFile
 from app.importing.match_evidence import isbn_key
 from app.importing.matching import GroupMatch, match_group
-from app.importing.metadata import ExportMetadata, initial_sidecars
+from app.importing.metadata import ExportMetadata, edition_description, initial_sidecars
 from app.importing.naming import (
     ImportGroup,
     ImportPlan,
@@ -150,6 +150,43 @@ async def owned_inspection(db, actor_id, inspection_id):
         raise HTTPException(404, "Inspection not found")
     await validate_inspection(db, row.id)
     return row
+
+
+def restore_planned_sources(plan, restored):
+    """Put the real uploader paths back after naming used an inspected suffix."""
+    for item in plan.items:
+        item.files = [
+            mapping.model_copy(update={"source": restored.get(mapping.source, mapping.source)})
+            for mapping in item.files
+        ]
+        if item.conversion:
+            item.conversion = item.conversion.model_copy(
+                update={
+                    "sources": [restored.get(source, source) for source in item.conversion.sources]
+                }
+            )
+    return plan
+
+
+def _naming_sources(groups, inspected):
+    """Add an inspected extension to extensionless sources for name planning.
+
+    The file on disk keeps its uploader name; only the planning copy gets the
+    suffix, and FileMapping sources are restored before the plan is frozen.
+    """
+    restored = {}
+    naming = []
+    for group in groups:
+        files = []
+        for file in group.files:
+            extension = str((inspected.get(file.path) or {}).get("extension") or "")
+            path = file.path
+            if extension and not PurePosixPath(path).suffix:
+                path = f"{path}.{extension}"
+                restored[path] = file.path
+            files.append(file.model_copy(update={"path": path}))
+        naming.append(group.model_copy(update={"files": files}))
+    return naming, restored
 
 
 async def freeze_plan(db, admin, inspection_id: UUID, body: FreezeInput):
@@ -296,7 +333,7 @@ async def freeze_plan(db, admin, inspection_id: UUID, body: FreezeInput):
                 ExportMetadata(
                     medium=version.medium,
                     naming=groups[-1].metadata,
-                    description=work.description,
+                    description=edition_description(work, version, releases),
                 )
             )
         except ValueError as error:
@@ -319,9 +356,10 @@ async def freeze_plan(db, admin, inspection_id: UUID, body: FreezeInput):
         )
     }
     library_groups = [group for group in groups if group.medium not in bookdrop_media]
+    naming_groups, restored_sources = _naming_sources(library_groups, files)
     plan = (
         plan_import(
-            library_groups,
+            naming_groups,
             profile,
             combine_parts=(await preferences(db)).combine_library_parts,
             shared_media=shared_media,
@@ -342,6 +380,7 @@ async def freeze_plan(db, admin, inspection_id: UUID, body: FreezeInput):
         plan.expected_items = sum(item.state == "ready" for item in plan.items)
         plan.held_items = sum(item.state == "held" for item in plan.items)
         plan.skipped_items = sum(item.state == "skipped" for item in plan.items)
+    restore_planned_sources(plan, restored_sources)
     # Replacements publish alongside the reported copy; no rename, overwrite or
     # deletion of library content is part of failed-download recovery.
     from app.domain.download_recovery import replacement_folders

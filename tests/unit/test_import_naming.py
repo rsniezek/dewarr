@@ -323,3 +323,26 @@ def test_a_part_number_needs_its_total():
         NamingMetadata(title="Harbor", authors=["Writer"], part_index=2)
     with pytest.raises(ValidationError):
         NamingMetadata(title="Harbor", authors=["Writer"], part_index=3, part_total=2)
+
+
+def test_extensionless_media_plans_and_restores_its_inspected_format():
+    from app.importing.planning import _naming_sources, restore_planned_sources
+
+    media = ImportGroup(
+        id=UUID(int=1),
+        work_id=UUID(int=1),
+        version_id=UUID(int=101),
+        medium="audio",
+        metadata=NamingMetadata(title="Harbor", authors=["Writer"]),
+        files=[PlannedSourceFile(path="pack/book")],
+    )
+    naming, restored = _naming_sources([media], {"pack/book": {"extension": "mp3"}})
+    plan = plan_import(naming, NamingProfile())
+    item = plan.items[0]
+    assert item.state == "ready", item.reason
+    assert item.files[0].source == "pack/book.mp3"
+    assert item.files[0].destination.endswith("/Harbor.mp3")
+
+    restore_planned_sources(plan, restored)
+    assert item.files[0].source == "pack/book"
+    assert item.files[0].destination.endswith("/Harbor.mp3")
