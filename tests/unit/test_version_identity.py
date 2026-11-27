@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.domain.identity import version_changed
+from app.domain.identity import _same_library_identity, version_changed
 
 
 def item(**overrides):
@@ -143,3 +143,65 @@ def test_no_saved_version_is_not_a_change():
 def test_an_ebook_ignores_narrators():
     current = item(narrators=["Another Reader"])
     assert changed(current, {"narrators": ["Wojciech Żołądkowicz"]}, medium="ebook") is False
+
+
+def shelf(**overrides):
+    values = {"title": "Droga Królów", "authors": ["Brandon Sanderson"]}
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def test_metadata_corrections_keep_the_linked_work():
+    # Accents, volume labels and format suffixes are not a different book.
+    assert _same_library_identity(
+        {"title": "Droga krolow", "authors": ["Sanderson Brandon"]},
+        shelf(),
+    )
+    assert _same_library_identity(
+        {"title": "Dawca przysiegi. Tom 1", "authors": ["Brandon Sanderson"]},
+        shelf(title="Dawca Przysięgi. Część 1"),
+    )
+    assert _same_library_identity(
+        {"title": "Fundacja i Imperium Audiobook", "authors": ["Isaac Asimov"]},
+        shelf(title="Fundacja i Imperium", authors=["Isaac Asimov"]),
+    )
+    assert _same_library_identity(
+        {"title": "Ostrze", "authors": ["Joe Abercrombie - Pierwsze prawo T01"]},
+        shelf(title="Ostrze", authors=["Joe Abercrombie"]),
+    )
+    # Polish ł does not decompose under NFKD.
+    assert _same_library_identity(
+        {"title": "Slowa swiatlosci", "authors": ["Brandon Sanderson"]},
+        shelf(title="Słowa światłości", authors=["Brandon Sanderson"]),
+    )
+    # A series name and its volume precede the real title.
+    assert _same_library_identity(
+        {
+            "title": "Joe Abercrombie - Epoka obłędu T03 Mądrość tłumu",
+            "authors": ["Joe Abercrombie"],
+        },
+        shelf(title="Mądrość tłumu", authors=["Joe Abercrombie"]),
+    )
+    assert _same_library_identity(
+        {
+            "title": "Malaznska Ksiega Poleglych (tom 8). Myto ogarow",
+            "authors": ["Steven Erikson"],
+        },
+        shelf(title="Myto ogarów", authors=["Steven Erikson"]),
+    )
+
+
+def test_a_different_title_or_author_needs_review():
+    assert not _same_library_identity(
+        {"title": "Red Rising", "authors": ["Pierce Brown"]},
+        shelf(title="Czerwony świt", authors=["Pierce Brown"]),
+    )
+    assert not _same_library_identity(
+        {"title": "Droga Królów", "authors": ["Brandon Sanderson"]},
+        shelf(authors=["Robert Jordan"]),
+    )
+
+
+def test_missing_old_identity_is_not_a_conflict():
+    assert _same_library_identity({}, shelf())
+    assert _same_library_identity({"title": "Droga Królów"}, shelf())

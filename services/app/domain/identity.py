@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import unicodedata
 
 from sqlalchemy import or_, select
@@ -17,6 +18,7 @@ from app.domain.catalog_titles import (
     recording_kind,
 )
 from app.domain.narrators import name_key
+from app.domain.title_matching import words
 from app.domain.work_graph import canonical_work
 
 
@@ -60,6 +62,93 @@ def _same_recording_label(title, authors, other_title, other_authors):
     return label == display_title(other_title) and work_key(label, authors) == work_key(
         label, other_authors
     )
+
+
+_VOLUME_LABEL = re.compile(r"\b(?:tom|czesc|part|vol|volume|book|ksiega)\s+[0-9ivxlcdm]+\b")
+_SERIES_VOLUME = re.compile(r"^.+?\s+t\d{1,3}\s+(.+)$")
+_MEDIA_LABEL = re.compile(r"\b(?:audiobook|ebook|audio|ksiazka|sluchowisko)\b")
+# NFKD does not decompose every letter (Polish ł, Nordic ø, ligatures).
+_FOLD = str.maketrans(
+    {
+        "ł": "l",
+        "Ł": "l",
+        "ø": "o",
+        "Ø": "o",
+        "đ": "d",
+        "Đ": "d",
+        "ð": "d",
+        "Ð": "d",
+        "þ": "th",
+        "Þ": "th",
+        "æ": "ae",
+        "Æ": "ae",
+        "œ": "oe",
+        "Œ": "oe",
+        "ß": "ss",
+    }
+)
+
+
+def _fold(value) -> str:
+    return str(value or "").translate(_FOLD)
+
+
+def _title_core(value, authors=()) -> str:
+    """A title without accents, credits, volume labels or format suffixes."""
+    text = _fold(value)
+    author_tokens = _credit_tokens(authors)
+    for separator in (" - ", " – ", " — ", ". ", ": ", " | "):
+        if separator not in text:
+            continue
+        head, tail = text.split(separator, 1)
+        head_tokens = set(words(head))
+        if tail.strip() and (
+            (author_tokens and head_tokens and head_tokens <= author_tokens)
+            or _VOLUME_LABEL.search(" ".join(words(head)))
+        ):
+            text = tail
+            break
+    tokens = " ".join(words(text))
+    tokens = re.sub(r"\b(?:audiobook|ebook|audio|ksiazka|sluchowisko)\s+[a-z]{2}\s*$", " ", tokens)
+    tokens = re.sub(r"\b(?:19|20)\d{2}\b\s*$", " ", tokens)
+    tokens = _VOLUME_LABEL.sub(" ", tokens)
+    tokens = _MEDIA_LABEL.sub(" ", tokens)
+    tokens = _SERIES_VOLUME.sub(r"\1", tokens)
+    return " ".join(tokens.split())
+
+
+def _credit_tokens(values) -> set[str]:
+    kept, _credits = identity_authors([str(value) for value in values or [] if str(value).strip()])
+    names = kept or [str(value) for value in values or [] if str(value).strip()]
+    ignored = {"jr", "sr", "ii", "iii", "iv"}
+    return {token for name in names for token in words(_fold(name)) if token not in ignored}
+
+
+def _same_library_authors(before, after) -> bool:
+    old, new = _credit_tokens(before), _credit_tokens(after)
+    # An empty side is missing evidence. A corrected spelling, inverted credit
+    # or a removed title prefix keeps the same set of names.
+    if not old or not new or old == new:
+        return True
+    return old <= new or new <= old
+
+
+def _same_library_identity(snapshot, item) -> bool:
+    """An already linked item keeps its work through metadata corrections.
+
+    A metadata provider may correct accents, volume labels, a format suffix or
+    the order of an author's names. A different title or author is a new item
+    that needs review; a translation is left to the catalog resolver.
+    """
+
+    old_title = snapshot.get("title")
+    old_authors = snapshot.get("authors") or []
+    if not old_title or not old_authors:
+        return True
+    authors = getattr(item, "authors", []) or []
+    if _title_core(old_title, old_authors) != _title_core(getattr(item, "title", ""), authors):
+        return False
+    return _same_library_authors(old_authors, authors)
 
 
 def _credited_author(item_authors, candidate_authors):
@@ -202,12 +291,9 @@ async def resolve_abs_work(db: AsyncSession, item: ABSItem, link: ProviderObject
         if current.redirect_to:
             current = await canonical_work(db, current.id)
         old = link.snapshot or {}
-        if old and library_key(old.get("title", ""), old.get("authors", [])) != key:
-            if not _same_recording_label(
-                item.title, item.authors, old.get("title", ""), old.get("authors", [])
-            ):
-                link.match_status = "needs-review"
-                return None
+        if old and not _same_library_identity(old, item):
+            link.match_status = "needs-review"
+            return None
         if _shelf_duplicate(current, item, key):
             _relabel(current, item, key)
             others = [
