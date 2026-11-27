@@ -52,12 +52,14 @@ class SearchSourceView(BaseModel):
 
 
 class SearchQueryEvidence(BaseModel):
+    # Catalog series evidence names a stored record; an edition term comes from
+    # a configured metadata provider and may have only a provider-side id.
     kind: str
     provider: str
-    external_id: str
-    record_id: UUID
+    external_id: str | None = None
+    record_id: UUID | None = None
     member_id: str | None = None
-    observed_at: datetime
+    observed_at: datetime | None = None
 
 
 class SearchQueryView(BaseModel):

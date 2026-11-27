@@ -155,3 +155,45 @@ async def test_scope_plan_never_calls_the_edition_provider(monkeypatch):
     assert [term["query"] for term in plan["queries"]] == ["Kinslayer"]
     assert plan["edition_providers"] == []
     assert plan["edition_languages"] == []
+
+
+def test_provider_edition_evidence_is_valid_in_the_book_search_view():
+    from app.api.book_sources import SearchQueryPlan
+
+    plan = SearchQueryPlan.model_validate(
+        {
+            "queries": [
+                {
+                    "key": "edition:title:0",
+                    "kind": "edition",
+                    "query": "Bratobójca",
+                    "language": "pl",
+                    "evidence": [
+                        {
+                            "provider": "custom:lc",
+                            "kind": "title",
+                            "external_id": None,
+                            "matched_by": "original-title",
+                        }
+                    ],
+                },
+                {
+                    "key": "series:0",
+                    "kind": "series",
+                    "query": "Wojna Lotosowa",
+                    "evidence": [
+                        {
+                            "provider": "hardcover",
+                            "kind": "series",
+                            "external_id": "42",
+                            "record_id": "00000000-0000-0000-0000-000000000001",
+                            "observed_at": "2026-11-27T20:00:00Z",
+                        }
+                    ],
+                },
+            ],
+            "warnings": [],
+        }
+    )
+    assert plan.queries[0].evidence[0].external_id is None
+    assert plan.queries[1].evidence[0].external_id == "42"
