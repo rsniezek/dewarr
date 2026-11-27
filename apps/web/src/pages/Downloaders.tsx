@@ -658,11 +658,13 @@ function ConnectionForm({
   close: () => void;
   saved: (connection: Connection) => void;
 }) {
+  const nameId = useId();
   const urlId = useId();
   const folderId = useId();
   const client = CLIENTS[kind];
   const direct = kind === "direct";
   const token = kind === "sabnzbd" || direct;
+  const [name, setName] = useState(connection?.name || client.name);
   const [url, setUrl] = useState(connection?.base_url || "");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -676,7 +678,7 @@ function ConnectionForm({
     mutationFn: async () => {
       const body = {
         kind,
-        name: connection?.name || client.name,
+        name: name.trim() || client.name,
         base_url: url,
         username: token ? null : username || null,
         password: token ? null : password || null,
@@ -722,6 +724,26 @@ function ConnectionForm({
           : "Save to test access and detect the download folder automatically."}
       </p>
       <Notice error={save.error} />
+      <div style={{ display: "grid", gap: 6, maxWidth: "32rem" }}>
+        <div className="setting-label">
+          <label htmlFor={nameId} style={{ width: "auto" }}>
+            Connection name
+          </label>
+          <SettingHelp label="connection name">
+            Shown in Dewarr’s downloader lists. A direct sidecar also uses this
+            name for its search source.
+          </SettingHelp>
+        </div>
+        <input
+          id={nameId}
+          type="text"
+          placeholder={client.name}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          required
+          maxLength={120}
+        />
+      </div>
       <div style={{ display: "grid", gap: 6, maxWidth: "32rem" }}>
         <div className="setting-label">
           <label htmlFor={urlId} style={{ width: "auto" }}>
