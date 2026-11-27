@@ -5,9 +5,9 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app.adapters.source_releases import SOURCE_NAMES
+from app.adapters.source_releases import SOURCE_NAMES, source_display_name
 from app.api.operations import OperationView
-from app.db.models import Operation
+from app.db.models import Operation, SourceConnection
 from app.domain.selection_feedback import no_release_message, rejection_reasons
 
 
@@ -38,6 +38,7 @@ async def quick_add_view(db, operation):
             .order_by(Operation.created_at, Operation.id)
         )
     )
+    source_rows = {row.key: row for row in await db.scalars(select(SourceConnection))}
     checks = []
     for child in children:
         source = child.idempotency_key.rsplit(":", 1)[-1]
@@ -49,7 +50,9 @@ async def quick_add_view(db, operation):
         checks.append(
             QuickAddSourceCheck(
                 slot=payload["command"]["slot"],
-                source=SOURCE_NAMES.get(source, "Connected sources"),
+                source=source_display_name(source, source_rows.get(source))
+                if source in source_rows
+                else SOURCE_NAMES.get(source, "Connected sources"),
                 status=child.status,
                 message=message,
                 reasons=reasons,

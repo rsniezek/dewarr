@@ -150,6 +150,15 @@ class ProwlarrPage(BaseModel):
 async def search(body: ProwlarrSearch, user: CurrentUser, db: Database):
     user_id = user.id
     await db.rollback()
+    if body.categories is None:
+        # A manual indexer search has no book-source unit to carry the
+        # capabilities. Ask Prowlarr so an indexer that only advertises
+        # Audio (3000) or Books (7000) is not skipped for lacking the
+        # specific Audiobook/Ebook subcategory.
+        values, _ = await call(user_id, "indexers")
+        indexer = next((i for i in values if i.id == body.indexer_id), None)
+        if indexer is not None:
+            body = body.model_copy(update={"categories": indexer.categories})
     batch, generation = await call(user_id, "search", body)
     await transaction_lock(db, "source:prowlarr")
     await check_actor(db, user_id)

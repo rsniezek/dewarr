@@ -448,6 +448,35 @@ function Results({
             {source.name}: {source.message}
           </p>
         ))}
+      {data.sources.map((source) =>
+        source.queries?.length || source.warnings?.length ? (
+          <div className="source-edition-plan" key={source.key}>
+            <h3>
+              {source.name}{" "}
+              {source.queries?.length ? "queries" : "search notes"}
+            </h3>
+            {!!source.queries?.length && (
+              <ul>
+                {source.queries.map((query, index) => (
+                  <li key={`${query}:${index}`}>
+                    <code>{query}</code>{" "}
+                    <span className="muted">
+                      {index === 0
+                        ? "catalog title"
+                        : "alternate-language lookup"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {source.warnings?.map((warning) => (
+              <p className="muted" key={warning}>
+                {warning}
+              </p>
+            ))}
+          </div>
+        ) : null,
+      )}
       {!!data.sources.length && (
         <details className="source-coverage" open={data.items.length === 0}>
           <summary>
@@ -786,19 +815,26 @@ function Results({
 }
 
 function sourceKey(release: Search["items"][number]["release"]) {
-  return release.source === "prowlarr"
-    ? `prowlarr:${release.indexer_id}`
-    : release.source;
+  if (release.source === "prowlarr") return `prowlarr:${release.indexer_id}`;
+  if (release.source === "direct") {
+    return String(release.details?.source_key || "direct");
+  }
+  return release.source;
 }
 
 function sourceName(release: Search["items"][number]["release"]) {
-  return release.source === "mam"
-    ? "MAM"
-    : release.source === "audiobookbay"
-      ? "AudiobookBay"
-      : release.source === "slskd"
-        ? "Soulseek"
-        : `${release.indexer_name || "Prowlarr"} (indexer ${release.indexer_id})`;
+  switch (release.source) {
+    case "mam":
+      return "MAM";
+    case "audiobookbay":
+      return "AudiobookBay";
+    case "slskd":
+      return "Soulseek";
+    case "direct":
+      return String(release.details?.provider || "Direct sidecar");
+    default:
+      return `${release.indexer_name || "Prowlarr"} (indexer ${release.indexer_id})`;
+  }
 }
 
 function compareKnown(

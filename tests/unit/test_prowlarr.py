@@ -4,7 +4,13 @@ import httpx
 import pytest
 
 from app.adapters.contracts import AdapterError, FailureKind
-from app.adapters.prowlarr import ProwlarrClient, ProwlarrSearch
+from app.adapters.prowlarr import (
+    ProwlarrClient,
+    ProwlarrSearch,
+    category_medium,
+    declared_language,
+    search_categories,
+)
 from tests.prowlarr_fixture import indexer, release
 from tests.torrent_fixture import torrent_bytes
 
@@ -33,6 +39,67 @@ async def test_only_explicit_media_labels_supply_format_metadata(title, formats)
         item = (await client.search(ProwlarrSearch(q="Book", indexer_id=7))).hits[0].release
     assert item.formats == formats
     assert item.authors == [] and item.narrators == [] and item.language is None
+
+
+@pytest.mark.parametrize(
+    ("title", "medium"),
+    [
+        ("Writer - Book [audiobook PL]", "audio"),
+        ("Writer - Book (ebook) [PL]", "ebook"),
+        ("Writer - Book [M4B]", "audio"),
+        ("Writer - Book [EPUB]", "ebook"),
+        ("Writer - The EPUB Handbook (2025)", None),
+        ("Writer - Book", None),
+    ],
+)
+async def test_release_title_supplies_medium_only_with_explicit_labels(title, medium):
+    async with ProwlarrClient(
+        "https://prowlarr.test/base",
+        "secret",
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(200, json=[release(title=title, categories=[{"id": 7000}])])
+        ),
+    ) as client:
+        item = (await client.search(ProwlarrSearch(q="Book", indexer_id=7))).hits[0].release
+    assert item.medium == medium
+    assert item.details.get("medium_basis") == ("release_title" if medium else None)
+
+
+async def test_explicit_audiobook_label_beats_the_expanded_books_category():
+    async with ProwlarrClient(
+        "https://prowlarr.test/base",
+        "secret",
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(
+                200,
+                json=[
+                    release(
+                        title="Jaga Moder - Sądny dzień (2024) [audiobook PL]",
+                        categories=[{"id": 7000}, {"id": 7020}],
+                    )
+                ],
+            )
+        ),
+    ) as client:
+        item = (await client.search(ProwlarrSearch(q="Book", indexer_id=7))).hits[0].release
+    assert item.medium == "audio"
+    assert item.details["medium_basis"] == "release_title"
+
+
+async def test_a_movie_lektor_label_is_not_an_audiobook():
+    title = (
+        "Sądny dzień / What's the Worst that Could Happen? (2001) [1080p] "
+        "[BRRip] [H264] [AC3-d11] [Lektor PL] [ToAlien]"
+    )
+    async with ProwlarrClient(
+        "https://prowlarr.test/base",
+        "secret",
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(200, json=[release(title=title, categories=[{"id": 2040}])])
+        ),
+    ) as client:
+        item = (await client.search(ProwlarrSearch(q="Book", indexer_id=7))).hits[0].release
+    assert item.medium is None
 
 
 @pytest.mark.parametrize(
@@ -190,7 +257,15 @@ async def test_unknowns_and_unsupported_protocols():
         transport=httpx.MockTransport(
             lambda req: httpx.Response(
                 200,
-                json=[release(protocol="usenet", categories=[{"id": 7020}], seeders=-1, size=0)],
+                json=[
+                    release(
+                        title="A Book - Reader A",
+                        protocol="usenet",
+                        categories=[{"id": 7020}],
+                        seeders=-1,
+                        size=0,
+                    )
+                ],
             )
         ),
     ) as client:
@@ -434,3 +509,84 @@ async def test_redirect_tries_only_prevalidated_addresses_on_connect_failure():
         assert (await client.resolve((hit.release, hit.reference))).content == torrent_bytes()
     assert lookups == [("indexer.test", None)]
     assert calls == ["2606:4700:4700::1111", "1.1.1.1"]
+
+
+@pytest.mark.parametrize(
+    ("categories", "expected"),
+    [
+        ([3030], "audio"),
+        ([3000, 3030], "audio"),
+        ([7020], "ebook"),
+        ([7000], None),
+        ([7000, 7010, 7020, 7030], None),
+        ([3030, 7020], None),
+        ([3000], None),
+    ],
+)
+def test_only_specific_categories_supply_the_medium(categories, expected):
+    assert category_medium(categories) == expected
+
+
+@pytest.mark.parametrize(
+    ("supported", "medium", "expected"),
+    [
+        ([3000, 7000], "audio", [3000, 7000]),
+        ([3000, 7000], "ebook", [7000]),
+        ([3000, 7000], "all", [3000, 7000]),
+        ([3030, 7020], "audio", [3030]),
+        ([3030, 7020], "ebook", [7020]),
+        ([3030, 7020], "all", [3030, 7020]),
+        ([7000], "audio", [7000]),
+        ([7000], "ebook", [7000]),
+        ([3000], "ebook", []),
+        ([], "audio", []),
+        (None, "all", [7020, 3030]),
+    ],
+)
+def test_search_categories_follow_the_indexers_own_capabilities(supported, medium, expected):
+    assert search_categories(supported, medium) == expected
+
+
+async def test_prowlarr_search_sends_only_supported_categories():
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        return httpx.Response(200, json=[])
+
+    async with ProwlarrClient(
+        "https://prowlarr.test/base", "secret", transport=httpx.MockTransport(handler)
+    ) as client:
+        await client.search(
+            ProwlarrSearch(
+                q="Sądny dzień",
+                indexer_id=10,
+                medium="audio",
+                categories=[3000, 7000],
+            )
+        )
+    assert calls[0].url.params.get_list("categories") == ["3000", "7000"]
+
+
+async def test_prowlarr_search_omits_categories_when_the_indexer_has_none():
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        return httpx.Response(200, json=[])
+
+    async with ProwlarrClient(
+        "https://prowlarr.test/base", "secret", transport=httpx.MockTransport(handler)
+    ) as client:
+        await client.search(
+            ProwlarrSearch(q="Sądny dzień", indexer_id=10, medium="audio", categories=[])
+        )
+    assert "categories" not in calls[0].url.params
+
+
+def test_indexer_language_is_normalized_and_unknown_is_not_english():
+    assert declared_language("pl-PL") == "pl"
+    assert declared_language("Polish") == "pl"
+    assert declared_language("en-US") == "en"
+    assert declared_language(None) is None
+    assert declared_language("") is None

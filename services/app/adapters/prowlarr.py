@@ -84,6 +84,10 @@ class ProwlarrSearch(BaseModel):
     medium: Literal["all", "ebook", "audio"] = "all"
     offset: int = Field(default=0, ge=0, le=10000)
     limit: int = Field(default=50, ge=1, le=100)
+    # Capabilities reported by Prowlarr for this indexer. ``None`` keeps the
+    # legacy default, while an explicit list (even empty) lets the caller say
+    # exactly which categories the indexer advertises.
+    categories: list[int] | None = Field(default=None, max_length=100)
 
     @field_validator("q")
     @classmethod
@@ -102,8 +106,18 @@ class ProwlarrIndexer(BaseModel):
     supports_search: bool
     supports_pagination: bool
     categories: list[int]
+    # Prowlarr reports the indexer language when its definition declares one.
+    # Unknown is not English: edition queries are then not filtered.
+    language: str | None = None
     native_mam: bool
     excluded: bool = False
+
+
+# Unlike a direct folder name, a tracker title can describe a movie with a
+# A language-specific narrator word or a book about audiobooks. Only explicit
+# are allowed to decide the medium.
+_AUDIO_LABEL = re.compile(r"\b(audiobook|audiobooki|m4b|mp3|flac|aac|ogg|opus)\b", re.I)
+_EBOOK_LABEL = re.compile(r"\b(ebook|e-book|epub|pdf|mobi|azw3|azw)\b", re.I)
 
 
 class ProwlarrRelease(Release):
@@ -133,6 +147,24 @@ class ProwlarrRelease(Release):
             self.formats = list(dict.fromkeys(label.lower() for label in labels))
             if self.formats:
                 self.details = {**self.details, "format_basis": "release_title"}
+        # The release categories often say only Books (7000) or Audio
+        # (3000), and Prowlarr expands Books into 7010..7060 for every
+        # book-type release. Explicit title tags are stronger evidence.
+        labels = " ".join(re.findall(r"[\[(][^\])]*[\])]", self.title))
+        inferred = (
+            "audio"
+            if _AUDIO_LABEL.search(labels)
+            else "ebook"
+            if _EBOOK_LABEL.search(labels)
+            else "audio"
+            if re.search(r"\baudiobook\b", self.title, re.I)
+            else "ebook"
+            if re.search(r"\bebook\b|\be-book\b", self.title, re.I)
+            else None
+        )
+        if inferred:
+            self.medium = inferred
+            self.details = {**self.details, "medium_basis": "release_title"}
         return self
 
 
@@ -164,6 +196,17 @@ def protocol(value):
     )
 
 
+def declared_language(value):
+    """Normalize Prowlarr's indexer language without treating unknown as English."""
+
+    from app.domain.catalog_language import catalog_language
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+    code = catalog_language(safe_text(value, limit=40))
+    return code.split("-", 1)[0] if code else None
+
+
 def categories(value):
     if not isinstance(value, list):
         return []
@@ -179,6 +222,71 @@ def categories(value):
                 if isinstance(child, dict) and number(child.get("id")):
                     found.add(child["id"])
     return sorted(found)
+
+
+AUDIO_CATEGORY = 3030
+AUDIO_PARENT = 3000
+BOOK_CATEGORY = 7020
+BOOK_PARENT = 7000
+BOOK_FAMILY = {7000, 7010, 7020, 7030, 7040, 7050, 7060, 7070}
+LEGACY_CATEGORIES = {
+    "ebook": [BOOK_CATEGORY],
+    "audio": [AUDIO_CATEGORY],
+    "all": [BOOK_CATEGORY, AUDIO_CATEGORY],
+}
+
+
+def category_medium(value):
+    """Only a specific category is medium evidence.
+
+    Prowlarr expands a tracker's Books category into 7000..7060 for every
+    book-type release, so 7020 alone does not make an audiobook an ebook.
+    A title label decides those; otherwise leave the medium unknown.
+    """
+
+    values = set(value)
+    if AUDIO_CATEGORY in values and not values & BOOK_FAMILY:
+        return "audio"
+    if (
+        BOOK_CATEGORY in values
+        and not values & (BOOK_FAMILY - {BOOK_CATEGORY})
+        and AUDIO_CATEGORY not in values
+    ):
+        return "ebook"
+    return None
+
+
+def search_categories(supported, medium):
+    """Pick the category ids this indexer actually advertises.
+
+    Prowlarr skips an indexer when every requested category is unsupported
+    ("All provided categories are unsupported"), which is how Devil-Torrents
+    used to return zero results: it advertises Audio (3000) and Books (7000),
+    not Audio/Audiobook (3030) or Books/Ebook (7020). Prefer the specific
+    audiobook category when there is one, then the audio parent, and keep
+    Books for audio because some trackers file audiobooks there.
+    """
+
+    if supported is None:
+        return LEGACY_CATEGORIES[medium]
+    values = {int(value) for value in supported}
+    audio = []
+    if AUDIO_CATEGORY in values:
+        audio.append(AUDIO_CATEGORY)
+    else:
+        if AUDIO_PARENT in values:
+            audio.append(AUDIO_PARENT)
+        # Books can hold audiobooks on trackers without an audiobook category.
+        if BOOK_PARENT in values:
+            audio.append(BOOK_PARENT)
+    if BOOK_CATEGORY in values:
+        books = [BOOK_CATEGORY]
+    elif BOOK_PARENT in values:
+        books = [BOOK_PARENT]
+    else:
+        books = []
+    chosen = audio if medium == "audio" else books if medium == "ebook" else audio + books
+    return sorted(set(chosen))
 
 
 def safe_text(value, fallback="", limit=600):
@@ -299,6 +407,7 @@ class ProwlarrClient:
                     supports_search=row.get("supportsSearch") is True,
                     supports_pagination=row.get("supportsPagination") is True,
                     categories=categories(capabilities.get("categories")),
+                    language=declared_language(row.get("language")),
                     native_mam=re.sub(r"[^a-z]", "", definition.lower()) == "myanonamouse",
                 )
             )
@@ -327,18 +436,17 @@ class ProwlarrClient:
             return None
 
     async def search(self, body):
-        cats = {"ebook": [7020], "audio": [3030], "all": [7020, 3030]}[body.medium]
-        values = await self.request(
-            "api/v1/search",
-            params={
-                "query": body.q,
-                "type": "search",
-                "indexerIds": body.indexer_id,
-                "categories": cats,
-                "offset": body.offset,
-                "limit": body.limit,
-            },
-        )
+        cats = search_categories(body.categories, body.medium)
+        params = {
+            "query": body.q,
+            "type": "search",
+            "indexerIds": body.indexer_id,
+            "offset": body.offset,
+            "limit": body.limit,
+        }
+        if cats:
+            params["categories"] = cats
+        values = await self.request("api/v1/search", params=params)
         if not isinstance(values, list) or len(values) > 2000:
             raise AdapterError(FailureKind.PARSER, "Prowlarr returned an invalid search result.")
         result, seen = [], set()
@@ -355,13 +463,7 @@ class ProwlarrClient:
                 continue
             seen.add(source_id)
             cats = categories(row.get("categories"))
-            medium = (
-                "ebook"
-                if 7020 in cats and 3030 not in cats
-                else "audio"
-                if 3030 in cats and 7020 not in cats
-                else None
-            )
+            medium = category_medium(cats)
             transport = protocol(row.get("protocol"))
             reference = (
                 self.reference(row.get("downloadUrl"), body.indexer_id)

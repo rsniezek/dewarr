@@ -81,6 +81,14 @@ async def edition_identifiers(db, work, medium):
 
 
 def same_scope(left, right):
+    """Compare deterministic discovery scope, not provider-derived edition terms.
+
+    Alternate-language terms depend on a remote metadata provider. A provider
+    outage or a changed edition record must not invalidate an in-flight search:
+    identity is already compared separately, and the final plan is stored and
+    shown. Only terms that come from the work itself define the search scope.
+    """
+
     def scope(plan):
         return [
             {
@@ -91,15 +99,43 @@ def same_scope(left, right):
                 ],
             }
             for term in plan["queries"]
+            if term.get("kind") != "edition"
         ]
 
     return scope(left) == scope(right)
 
 
-async def plan(db, user, work, query, enabled):
+async def plan(db, user, work, query, enabled, *, medium: str = "all", editions: bool = True):
     queries = [{"key": "book", "kind": "book", "query": query, "evidence": []}]
+    # Alternate-language terms are shared by every source that can answer for
+    # them. They are independent of the "search series names" preference: a
+    # translated edition is a different title and would otherwise be invisible.
+    # A worker scope check sets ``editions=False`` so a remote provider is never
+    # queried just to prove that the catalog work has not changed.
+    if editions:
+        from app.domain import edition_queries
+
+        resolved = await edition_queries.plan(
+            {
+                "title": work.title,
+                "authors": list(work.authors or []),
+                "identifiers": await edition_identifiers(db, work, medium),
+                "series": [],
+            },
+            medium,
+        )
+    else:
+        resolved = {}
+    queries.extend(resolved.get("queries") or [])
+    warnings = list(resolved.get("warnings") or [])
     if not enabled:
-        return {"queries": queries, "warnings": []}
+        return {
+            "queries": queries,
+            "warnings": warnings,
+            "editions": resolved.get("matches") or [],
+            "edition_providers": resolved.get("providers") or [],
+            "edition_languages": resolved.get("languages") or [],
+        }
     sources = list(
         await db.scalars(
             select(WorkMetadataSource)
@@ -131,7 +167,7 @@ async def plan(db, user, work, query, enabled):
             .limit(MAX_CATALOG_SOURCES + 1)
         )
     ).all()
-    warnings, candidates = [], []
+    warnings, candidates = list(warnings), []
     if len(sources) > MAX_CATALOG_SOURCES or len(catalogs) > MAX_CATALOG_SOURCES:
         warnings.append("Series search evidence is limited to 50 catalog records per source type")
     for catalog, member in catalogs[:MAX_CATALOG_SOURCES]:
@@ -187,4 +223,10 @@ async def plan(db, user, work, query, enabled):
         warnings.append("Searching at most 3 known series names; use a custom query for others")
     for index, (_, item) in enumerate(sorted(names.items())[:MAX_SERIES_QUERIES]):
         queries.append({"key": f"series:{index}", "kind": "series", **item})
-    return {"queries": queries, "warnings": list(dict.fromkeys(warnings))}
+    return {
+        "queries": queries,
+        "warnings": list(dict.fromkeys(warnings)),
+        "editions": resolved.get("matches") or [],
+        "edition_providers": resolved.get("providers") or [],
+        "edition_languages": resolved.get("languages") or [],
+    }
