@@ -16,6 +16,7 @@ from app.domain.catalog_titles import (
     parse_title_labels,
     recording_kind,
 )
+from app.domain.narrators import name_key
 from app.domain.work_graph import canonical_work
 
 
@@ -351,8 +352,87 @@ def item_part(item) -> tuple[int, int] | None:
     return None
 
 
+def _present(value) -> bool:
+    return value not in (None, "", [], {})
+
+
+def _year(value) -> int | None:
+    if value in (None, ""):
+        return None
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return number if 0 < number <= 9999 else None
+
+
+def _abridged(value) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in {"true", "false"}:
+        return value.strip().lower() == "true"
+    return None
+
+
+def _identifiers(value) -> set[tuple[str, str]]:
+    if not isinstance(value, dict):
+        return set()
+    from app.importing.match_evidence import catalog_identifiers
+
+    return catalog_identifiers(value)
+
+
+def _narrators(value) -> set[str]:
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return set()
+    return {name_key(str(name)) for name in value if str(name).strip()}
+
+
+def _version_field_changed(field: str, before, after) -> bool:
+    """A missing side is missing evidence; only two known, conflicting values differ."""
+
+    if not _present(before) or not _present(after):
+        return False
+    if field == "language":
+        old, new = catalog_language(before), catalog_language(after)
+        return bool(old and new and old != new)
+    if field == "year":
+        old, new = _year(before), _year(after)
+        return old is not None and new is not None and old != new
+    if field == "abridged":
+        old, new = _abridged(before), _abridged(after)
+        return old is not None and new is not None and old != new
+    if field == "identifiers":
+        old, new = _identifiers(before), _identifiers(after)
+        # Added or dropped identifiers are enrichment or lost evidence, not a
+        # different recording. Only the same namespace with different values
+        # contradicts; an ASIN becoming an ISBN is not a conflict.
+        for scheme in {name for name, _ in old | new}:
+            old_values = {value for name, value in old if name == scheme}
+            new_values = {value for name, value in new if name == scheme}
+            if (
+                old_values
+                and new_values
+                and not (old_values <= new_values or new_values <= old_values)
+            ):
+                return True
+        return False
+    if field == "narrators":
+        old, new = _narrators(before), _narrators(after)
+        return bool(old and new and old != new)
+    return before != after
+
+
 def version_changed(item: ABSItem, link: ProviderObject, medium: str) -> bool:
-    """Changed recording/edition evidence requires review, even with a locked work match."""
+    """Changed recording/edition evidence requires review, even with a locked work match.
+
+    Metadata providers fill missing fields after an item is first linked. An
+    empty value becoming populated is enrichment, not a different recording;
+    only a contradiction between two known values needs review.
+    """
+
     if not link.version_id or not link.snapshot:
         return False
     fields = ["language", "year", "abridged", "identifiers"]
@@ -365,4 +445,7 @@ def version_changed(item: ABSItem, link: ProviderObject, medium: str) -> bool:
         unread.add("identifiers")
     fields = [field for field in fields if field not in unread]
     current = item.model_dump(mode="json")
-    return any(link.snapshot.get(field) != current.get(field) for field in fields)
+    return any(
+        _version_field_changed(field, link.snapshot.get(field), current.get(field))
+        for field in fields
+    )
