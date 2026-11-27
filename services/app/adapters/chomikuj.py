@@ -242,6 +242,12 @@ def release_from_result(
         "files": [item.model_dump() for item in files],
         "size_exact": bool(result.get("size_exact")),
     }
+    # Search may split a bulk folder into one result per matching file. Keep
+    # that scope explicit: the transfer uses only this list, while the folder
+    # link still resolves through folder_source_id.
+    for key in ("single_file", "bulk_folder", "folder_source_id"):
+        if result.get(key):
+            details[key] = result[key]
     account_name = str(result.get("account_name") or "").strip()
     if account_name:
         # The uploader's page is the reliable public entry point: a folder can

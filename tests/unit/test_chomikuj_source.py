@@ -328,3 +328,20 @@ def test_sync_source_mirrors_the_downloader_row():
     import asyncio
 
     asyncio.run(scenario())
+
+
+def test_single_file_scope_keeps_its_folder_link():
+    from app.adapters.chomikuj import release_from_result
+
+    result = search_result(source_id="file:1")
+    result.update(
+        folder_id="1783",
+        folder_source_id="folder:12196866:1783",
+        single_file=True,
+        bulk_folder=True,
+    )
+    release = release_from_result(result, observed_at=datetime(2026, 11, 27, tzinfo=UTC))
+    assert release.source_id == "file:1"
+    assert release.details["folder_source_id"] == "folder:12196866:1783"
+    assert release.details["single_file"] is True
+    assert release.details["bulk_folder"] is True

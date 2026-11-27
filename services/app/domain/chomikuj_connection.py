@@ -232,7 +232,8 @@ async def folder_url(user_id, release):
         token = decrypt_secrets(source.encrypted_secrets).get("token", "")
     async with ChomikujClient(endpoint, token) as client:
         return await client.folder_url(
-            source_id=release.source_id,
+            # A single matching file from a bulk folder still names its folder.
+            source_id=release.details.get("folder_source_id") or release.source_id,
             folder_name=release.folder_name or release.title,
         )
 

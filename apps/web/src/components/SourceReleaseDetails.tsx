@@ -34,6 +34,15 @@ export function ReleaseTags({ release }: { release: Item["release"] }) {
           PL edition
         </span>
       )}
+      {release.source === "chomikuj" &&
+        release.details?.single_file === true && (
+          <span
+            className="release-tag"
+            title="Only this matching file is downloaded"
+          >
+            Single file
+          </span>
+        )}
     </span>
   );
 }
@@ -57,6 +66,10 @@ export default function SourceReleaseDetails({
   const [tab, setTab] = useState("Description");
   const tabsId = useId();
   const original = item.release;
+  const folderSourceId =
+    typeof original.details?.folder_source_id === "string"
+      ? original.details.folder_source_id
+      : "";
   const detail = useQuery({
     queryKey: ["mam-release", original.source_id],
     enabled: original.source === "mam" && item.current_connection,
@@ -70,10 +83,15 @@ export default function SourceReleaseDetails({
     retry: false,
   });
   const folderUrl = useQuery({
-    queryKey: ["chomikuj-folder-url", searchId, item.id],
+    queryKey: [
+      "chomikuj-folder-url",
+      searchId,
+      item.id,
+      folderSourceId || original.source_id,
+    ],
     enabled:
       original.source === "chomikuj" &&
-      original.source_id.startsWith("folder:") &&
+      (original.source_id.startsWith("folder:") || Boolean(folderSourceId)) &&
       Boolean(original.folder_id),
     queryFn: async () =>
       result(
@@ -393,6 +411,13 @@ export default function SourceReleaseDetails({
                           listed files.
                         </p>
                       )}
+                      <p className="muted">
+                        Only the matching{" "}
+                        {chomikuj.details?.single_file === true
+                          ? "file"
+                          : "files"}{" "}
+                        listed here are downloaded; the folder may contain more.
+                      </p>
                       {!chomikuj.size_exact && (
                         <p className="muted">
                           Search listing sizes are KB-rounded; the exact file
