@@ -8701,6 +8701,34 @@ export interface components {
       /** Meets Requirements */
       meets_requirements: boolean;
     };
+    /**
+     * FileEdition
+     * @description A catalog edition the linked release supports but the catalog lacks.
+     */
+    FileEdition: {
+      /** Title */
+      title: string;
+      /** Language */
+      language?: string | null;
+      /** Isbn */
+      isbn?: string | null;
+      /** Series */
+      series?: string | null;
+      /** Series Index */
+      series_index?: string | null;
+      /**
+       * Narrators
+       * @default []
+       */
+      narrators: string[];
+      /**
+       * Basis
+       * @constant
+       */
+      basis: "edition_resolution";
+      /** Satisfies Request */
+      satisfies_request?: boolean | null;
+    };
     /** FileEditionInput */
     FileEditionInput: {
       /**
@@ -9304,6 +9332,7 @@ export interface components {
        */
       truncated: boolean;
       request?: components["schemas"]["MatchRequest"] | null;
+      file_edition?: components["schemas"]["FileEdition"] | null;
       /** Revision */
       revision: string;
     };
@@ -10506,7 +10535,7 @@ export interface components {
       limit: number;
       /**
        * Matcher Version
-       * @default 8
+       * @default 9
        */
       matcher_version: number;
     };

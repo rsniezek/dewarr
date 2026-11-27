@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.importing.file_editions import edition_fields
 from app.importing.grouping import ReviewedFile, ReviewedGroup, regroup
 from app.importing.inspection import InspectedGroup, inspect_download
 from app.importing.match_evidence import (
@@ -14,7 +15,7 @@ from app.importing.match_evidence import (
     isbn_key,
     language_key,
 )
-from app.importing.matching import candidate_evidence
+from app.importing.matching import candidate_evidence, file_edition_evidence
 from tests.media_fixtures import audio, epub, pdf
 
 
@@ -306,3 +307,103 @@ def test_candidate_reports_whether_it_satisfies_the_linked_request():
     )
     # Without a linked request the flag stays neutral, not false.
     assert candidate_evidence(facts, version, work, work, False).satisfies_request is None
+
+
+def test_file_edition_uses_a_corroborated_resolution_only_for_absent_file_evidence():
+    facts = MatchEvidence(
+        titles=[],
+        authors=[],
+        narrators=[],
+        languages=[],
+        years=[],
+        abridged=[],
+        identifiers=[],
+    )
+    resolution = {
+        "title": "Sądny dzień Carla",
+        "language": "pl",
+        "isbn": "9788384571354",
+        "series": "Dungeon Crawler Carl",
+        "series_index": "2",
+        "confidence": "corroborated",
+        "provider": "lubimyczytac",
+    }
+    rule = {
+        "medium": "audio",
+        "language": "pl",
+        "abridged": None,
+        "required_narrators": [],
+        "version_id": None,
+    }
+    edition = file_edition_evidence(facts, resolution, rule, medium="audio")
+    assert edition.title == "Sądny dzień Carla"
+    assert edition.language == "pl"
+    assert edition.isbn == "9788384571354"
+    assert edition.series_index == "2"
+    assert edition.satisfies_request is True
+
+    # A possible (not corroborated) resolution is not edition evidence.
+    assert (
+        file_edition_evidence(facts, {**resolution, "confidence": "possible"}, rule, medium="audio")
+        is None
+    )
+    # A file that declares another language is not silently relabelled.
+    assert (
+        file_edition_evidence(
+            facts.model_copy(update={"languages": ["en"]}), resolution, rule, medium="audio"
+        )
+        is None
+    )
+    # The request can still reject a resolution the files do not contradict.
+    assert (
+        file_edition_evidence(
+            facts,
+            resolution,
+            {**rule, "required_narrators": ["Filip Kosior"]},
+            medium="audio",
+        ).satisfies_request
+        is False
+    )
+
+
+def test_edition_fields_fill_missing_title_language_and_isbn_from_resolution():
+    work = SimpleNamespace(
+        id=uuid4(),
+        title="Carl's Doomsday Scenario",
+        authors=["Matt Dinniman"],
+        language="en",
+    )
+    group = SimpleNamespace(title=None, narrators=[], medium="audio")
+    facts = MatchEvidence(
+        titles=[],
+        authors=[],
+        narrators=[],
+        languages=[],
+        years=[],
+        abridged=[],
+        identifiers=[],
+    )
+    fields = edition_fields(
+        work,
+        group,
+        facts,
+        resolution={
+            "title": "Sądny dzień Carla",
+            "language": "pl",
+            "isbn": "9788384571354",
+        },
+    )
+    assert fields["title"] == "Sądny dzień Carla"
+    assert fields["language"] == "pl"
+    assert fields["identifiers"] == {"isbn_13": "9788384571354"}
+
+    # A file's own language and identifier stay authoritative.
+    observed = facts.model_copy(
+        update={
+            "languages": ["en"],
+            "identifiers": [SimpleNamespace(namespace="asin", value="B012345678")],
+        }
+    )
+    fields = edition_fields(work, group, observed, resolution={"language": "pl"})
+    assert fields["language"] == "en"
+    assert fields["identifiers"] == {"asin": "B012345678"}

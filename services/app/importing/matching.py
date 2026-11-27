@@ -14,30 +14,45 @@ from app.db.models import (
     Work,
     WorkMetadataSource,
 )
-from app.domain import narrators
-from app.domain.acquisition import language_accepts
+from app.domain.catalog_language import catalog_language
 from app.domain.catalog_titles import display_title_sql
 from app.domain.identity import normalized
 from app.domain.title_matching import compatible_title, title_search_variants
 from app.domain.work_graph import canonical_work
+from app.importing import request_fit
 from app.importing.file_editions import FILE_EDITION_PROVIDER
 from app.importing.match_evidence import (
     MatchEvidence,
     catalog_identifiers,
     group_evidence,
     identifier_matches_sql,
+    isbn_key,
     language_key,
 )
 from app.importing.naming import StrictModel, fingerprint
 from app.importing.versioning import version_revision
 
-MATCHER_VERSION = 8
+MATCHER_VERSION = 9
 MAX_CANDIDATES = 50
 
 
 class MatchRequest(StrictModel):
     medium: str
     language: str | None = None
+
+
+class FileEdition(StrictModel):
+    """A catalog edition the linked release supports but the catalog lacks."""
+
+    title: str
+    language: str | None = None
+    isbn: str | None = None
+    series: str | None = None
+    series_index: str | None = None
+    narrators: list[str] = []
+    basis: Literal["edition_resolution"]
+    # None when the inspection is not linked to a member request.
+    satisfies_request: bool | None = None
 
 
 class MatchCandidate(StrictModel):
@@ -68,6 +83,7 @@ class GroupMatch(StrictModel):
     selected_version_id: UUID | None = None
     truncated: bool = False
     request: MatchRequest | None = None
+    file_edition: FileEdition | None = None
     revision: str
 
 
@@ -161,18 +177,13 @@ def candidate_evidence(
         conflicts.append("Language differs")
     satisfies_request = None
     if request_rule is not None:
-        satisfies_request = (
-            version.medium == request_rule.get("medium")
-            and language_accepts(request_rule.get("language"), language)
-            and (
-                request_rule.get("abridged") is None
-                or version.abridged == request_rule.get("abridged")
-            )
-            and narrators.accepts(request_rule.get("required_narrators") or [], version.narrators)
-            and (
-                not request_rule.get("version_id")
-                or str(version.id) == str(request_rule["version_id"])
-            )
+        satisfies_request = request_fit.satisfies(
+            request_rule,
+            medium=version.medium,
+            language=language,
+            narrator_names=version.narrators,
+            abridged=version.abridged,
+            version_id=version.id,
         )
     if facts.years and version.publication_year and facts.years != [version.publication_year]:
         conflicts.append("Recording year differs")
@@ -224,16 +235,66 @@ def candidate_evidence(
     )
 
 
+def file_edition_evidence(facts, resolution, request_rule, *, medium):
+    """The linked release's corroborated edition, used when the catalog lacks it.
+
+    File tags win over the resolution: a declared language that contradicts the
+    resolved edition means the release is not that edition, so nothing is
+    offered. Missing tags are neutral and the resolution supplies title,
+    language and ISBN as explicit evidence.
+    """
+
+    if not resolution or resolution.get("confidence") != "corroborated":
+        return None
+    title = str(resolution.get("title") or "").strip()
+    language = catalog_language(resolution.get("language"))
+    if not title or not language:
+        return None
+    observed = catalog_language(facts.languages[0]) if len(facts.languages) == 1 else None
+    if observed and observed.split("-")[0] != language.split("-")[0]:
+        return None
+    language = observed or language
+    narrator_names = list(facts.narrators[0]) if len(facts.narrators) == 1 else []
+    if medium == "audio" and not narrator_names:
+        narrator_names = [str(name) for name in resolution.get("narrators") or []]
+    abridged = facts.abridged[0] if len(facts.abridged) == 1 else None
+    satisfies_request = None
+    if request_rule is not None:
+        satisfies_request = request_fit.satisfies(
+            request_rule,
+            medium=medium,
+            language=language,
+            narrator_names=narrator_names,
+            abridged=abridged,
+        )
+    return FileEdition(
+        title=title,
+        language=language,
+        isbn=isbn_key(resolution.get("isbn")),
+        series=str(resolution.get("series") or "").strip() or None,
+        series_index=str(resolution.get("series_index") or "").strip() or None,
+        narrators=narrator_names,
+        basis="edition_resolution",
+        satisfies_request=satisfies_request,
+    )
+
+
 async def match_group(db, snapshot, grouping_revision, group, *, inspection=None):
     facts = group_evidence(snapshot, group)
     request_match = None
     request_rule = None
+    resolution = None
     if inspection is not None:
-        from app.importing.linked_download import inspection_match, inspection_selection
+        from app.importing.linked_download import (
+            inspection_match,
+            inspection_selection,
+            release_resolution,
+        )
 
         selection = await inspection_selection(db, inspection)
         if selection is not None:
             request_rule = selection.frozen.get("requirements")
+            resolution = release_resolution(selection)
         request_match = await inspection_match(db, inspection, group)
     conditions = []
     if facts.identifiers:
@@ -348,6 +409,15 @@ async def match_group(db, snapshot, grouping_revision, group, *, inspection=None
                 "language": request_rule.get("language"),
             }
             if request_rule is not None
+            else None
+        ),
+        "file_edition": (
+            evidence.model_dump(mode="json")
+            if (
+                evidence := file_edition_evidence(
+                    facts, resolution, request_rule, medium=group.medium
+                )
+            )
             else None
         ),
     }

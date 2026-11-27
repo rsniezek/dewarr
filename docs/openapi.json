@@ -26477,6 +26477,90 @@
         ],
         "title": "ExistingCopyHint"
       },
+      "FileEdition": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "isbn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isbn"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "series_index": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Index"
+          },
+          "narrators": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Narrators",
+            "default": []
+          },
+          "basis": {
+            "type": "string",
+            "const": "edition_resolution",
+            "title": "Basis"
+          },
+          "satisfies_request": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfies Request"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "basis"
+        ],
+        "title": "FileEdition",
+        "description": "A catalog edition the linked release supports but the catalog lacks."
+      },
       "FileEditionInput": {
         "properties": {
           "work_id": {
@@ -28036,6 +28120,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/MatchRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file_edition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileEdition"
               },
               {
                 "type": "null"
@@ -31326,7 +31420,7 @@
           "matcher_version": {
             "type": "integer",
             "title": "Matcher Version",
-            "default": 8
+            "default": 9
           }
         },
         "additionalProperties": false,

@@ -167,6 +167,23 @@ async def inspection_selection(db, inspection):
     return selection
 
 
+def release_resolution(selection):
+    """The corroborated edition evidence the linked release carries, if any."""
+
+    details = (selection.frozen.get("release") or {}).get("details") or {}
+    resolution = details.get("edition_resolution")
+    if not isinstance(resolution, dict) or resolution.get("confidence") != "corroborated":
+        return None
+    if not str(resolution.get("language") or "").strip():
+        return None
+    return resolution
+
+
+async def inspection_resolution(db, inspection):
+    selection = await inspection_selection(db, inspection)
+    return release_resolution(selection) if selection is not None else None
+
+
 async def inspection_match(db, inspection, group):
     selection = await inspection_selection(db, inspection)
     if selection is None:

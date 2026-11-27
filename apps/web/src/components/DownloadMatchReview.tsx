@@ -10,6 +10,8 @@ type Inspection = components["schemas"]["InspectionView"];
 type Plan = components["schemas"]["FrozenPlanView"];
 type Candidate = components["schemas"]["MatchCandidate"];
 
+const FILE_EDITION = "file-edition";
+
 function editionLabel(candidate: Candidate) {
   const language = candidate.language
     ? candidate.language.toUpperCase()
@@ -103,12 +105,23 @@ export default function DownloadMatchReview({
   const compatible = selectable.filter(
     (item) => item.satisfies_request === true,
   );
+  const fileEdition = match?.file_edition;
+  const fileEditionUsable =
+    fileEdition?.satisfies_request === true && compatible.length === 0;
   const candidate =
-    selectable.find((item) => item.version_id === versionId) ||
-    selectable.find((item) => item.version_id === match?.selected_version_id) ||
-    (identified.length === 1 ? identified[0] : undefined) ||
-    (compatible.length === 1 ? compatible[0] : undefined) ||
-    selectable[0];
+    versionId === FILE_EDITION
+      ? undefined
+      : selectable.find((item) => item.version_id === versionId) ||
+        selectable.find(
+          (item) => item.version_id === match?.selected_version_id,
+        ) ||
+        (identified.length === 1 ? identified[0] : undefined) ||
+        (compatible.length === 1 ? compatible[0] : undefined) ||
+        (fileEditionUsable ? undefined : selectable[0]);
+  const selectedValue =
+    versionId === FILE_EDITION || (!candidate && fileEditionUsable)
+      ? FILE_EDITION
+      : candidate?.version_id || "";
   const issues = [
     ...(download.file_conflicts || []),
     ...(match?.evidence.issues || []),
@@ -128,13 +141,6 @@ export default function DownloadMatchReview({
   const requestMismatch =
     !!request && !!candidate && candidate.satisfies_request === false;
   const requiredLanguage = request?.language?.toLowerCase();
-  const fileEditionCompatible =
-    !requiredLanguage ||
-    (match?.evidence.languages || []).some(
-      (language) =>
-        language === requiredLanguage ||
-        language.startsWith(`${requiredLanguage}-`),
-    );
   const autoConflicts =
     !!candidate &&
     match?.selected_version_id === candidate.version_id &&
@@ -349,7 +355,14 @@ export default function DownloadMatchReview({
               </div>
               <div>
                 <dt>File handling</dt>
-                <dd>Keep the download and add a library copy.</dd>
+                <dd>
+                  {destination?.mode === "hardlink"
+                    ? "The library gets a hardlink: no extra disk space, and the downloaded folder can be removed without losing the library copy."
+                    : destination?.mode === "copy"
+                      ? "The library gets its own copy; the downloaded folder stays in place."
+                      : "The library destination decides how files are stored."}{" "}
+                  <Link to="/settings#naming">Change</Link>
+                </dd>
               </div>
             </dl>
             <p>
@@ -366,14 +379,22 @@ export default function DownloadMatchReview({
                 .
               </p>
             )}
-            {!!selectable.length && (
+            {(!!selectable.length || fileEditionUsable) && (
               <label className="download-destination">
-                Catalog edition
+                Edition
                 <select
-                  value={candidate?.version_id || ""}
+                  value={selectedValue}
                   disabled={confirm.isPending || !!prepared.current}
                   onChange={(event) => setVersionId(event.target.value)}
                 >
+                  {fileEditionUsable && (
+                    <option value={FILE_EDITION}>
+                      Create from these files ·{" "}
+                      {fileEdition?.language?.toUpperCase()} ·{" "}
+                      {fileEdition?.title}
+                      {fileEdition?.isbn ? ` · ISBN ${fileEdition.isbn}` : ""}
+                    </option>
+                  )}
                   {selectable.map((item) => (
                     <option key={item.version_id} value={item.version_id}>
                       {editionLabel(item)}
@@ -395,11 +416,24 @@ export default function DownloadMatchReview({
                 another download.
               </p>
             )}
-            {!candidate && !!requiredLanguage && !fileEditionCompatible && (
+            {!candidate && fileEditionUsable && (
+              <p className="muted">
+                No catalog edition of this format matches. The linked release
+                identifies the {fileEdition?.language?.toUpperCase()}{" "}
+                {download.medium === "audio" ? "audiobook" : "ebook"} edition{" "}
+                <strong>{fileEdition?.title}</strong>
+                {fileEdition?.isbn ? ` (ISBN ${fileEdition.isbn})` : ""};
+                confirming will add that edition from these files.
+              </p>
+            )}
+            {!candidate && !fileEditionUsable && (
               <p className="notice">
-                No catalog edition was identified, and the files do not declare{" "}
-                {requiredLanguage.toUpperCase()}. Choose a catalog edition or
-                find another download.
+                No catalog edition was identified, and the files do not
+                establish an edition that can be added automatically.
+                {requiredLanguage
+                  ? ` The request asks for ${requiredLanguage.toUpperCase()}.`
+                  : ""}{" "}
+                Choose a catalog edition or find another download.
               </p>
             )}
             <label className="download-complete-check">
@@ -442,7 +476,7 @@ export default function DownloadMatchReview({
                   !complete ||
                   confirm.isPending ||
                   requestMismatch ||
-                  (!candidate && !fileEditionCompatible)
+                  (!candidate && !fileEditionUsable)
                 }
                 onClick={() => confirm.mutate()}
               >
