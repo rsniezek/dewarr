@@ -326,6 +326,7 @@ def test_file_edition_uses_a_corroborated_resolution_only_for_absent_file_eviden
         "series": "Dungeon Crawler Carl",
         "series_index": "2",
         "confidence": "corroborated",
+        "release_match": "title",
         "provider": "lubimyczytac",
     }
     rule = {
@@ -345,6 +346,13 @@ def test_file_edition_uses_a_corroborated_resolution_only_for_absent_file_eviden
     # A possible (not corroborated) resolution is not edition evidence.
     assert (
         file_edition_evidence(facts, {**resolution, "confidence": "possible"}, rule, medium="audio")
+        is None
+    )
+    # Nor is a series+volume match that does not name the Polish edition.
+    assert (
+        file_edition_evidence(
+            facts, {**resolution, "release_match": "series-volume"}, rule, medium="audio"
+        )
         is None
     )
     # A file that declares another language is not silently relabelled.

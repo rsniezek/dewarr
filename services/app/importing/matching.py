@@ -244,7 +244,11 @@ def file_edition_evidence(facts, resolution, request_rule, *, medium):
     language and ISBN as explicit evidence.
     """
 
-    if not resolution or resolution.get("confidence") != "corroborated":
+    if (
+        not resolution
+        or resolution.get("confidence") != "corroborated"
+        or resolution.get("release_match") not in {"title", "isbn", "asin"}
+    ):
         return None
     title = str(resolution.get("title") or "").strip()
     language = catalog_language(resolution.get("language"))

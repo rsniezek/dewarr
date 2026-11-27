@@ -199,9 +199,15 @@ def _resolution_for(
         value_index = position_key(str(resolution.get("series_index") or "").strip())
         if value_index is not None and explicit_positions - {value_index}:
             continue
+        isbn = str(resolution.get("isbn") or "").strip()
+        if isbn and isbn in haystack:
+            return {**resolution, "release_match": "isbn"}
+        asin = str(resolution.get("asin") or "").strip()
+        if asin and asin.casefold() in haystack:
+            return {**resolution, "release_match": "asin"}
         title = title_key(resolution.get("title"))
         if title and len(title) >= 4 and title in haystack:
-            return resolution
+            return {**resolution, "release_match": "title"}
         series = title_key(resolution.get("series"))
         index = str(resolution.get("series_index") or "").strip()
         if (
@@ -210,7 +216,7 @@ def _resolution_for(
             and series in haystack
             and any(volume_token(token, index) for token in tokens)
         ):
-            return resolution
+            return {**resolution, "release_match": "series-volume"}
     return None
 
 
@@ -265,10 +271,14 @@ def release_from_result(
     language = None
     if resolution:
         details["edition_resolution"] = resolution
-        # A possible series+volume match locates an edition for review; it is
-        # not evidence that this file is that Polish edition. Claiming the
+        # A series+volume match locates an edition for review; it is not
+        # evidence that this file is that Polish edition. Claiming the
         # language here made English ebooks pass a Polish request.
-        if resolution.get("confidence") == "corroborated":
+        if resolution.get("confidence") == "corroborated" and resolution.get("release_match") in {
+            "title",
+            "isbn",
+            "asin",
+        }:
             language = resolution.get("language")
             details["language_basis"] = "edition_resolution"
     return ChomikujRelease(

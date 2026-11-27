@@ -19,6 +19,8 @@ export type EditionResolution = {
   language?: string | null;
   matched_by?: string | null;
   confidence?: string | null;
+  /** How the release itself names the edition: title, ISBN/ASIN, or series+volume. */
+  release_match?: string | null;
   work_title?: string | null;
 };
 

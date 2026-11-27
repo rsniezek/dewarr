@@ -30,6 +30,7 @@ def edition_description(work, version, releases):
         if (
             isinstance(resolution, dict)
             and resolution.get("confidence") == "corroborated"
+            and resolution.get("release_match") in {"title", "isbn", "asin"}
             and isinstance(resolution.get("description"), str)
             and resolution["description"].strip()
         ):

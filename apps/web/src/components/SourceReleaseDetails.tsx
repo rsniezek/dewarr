@@ -18,7 +18,12 @@ export function ReleaseTags({ release }: { release: Item["release"] }) {
   const edition =
     release.source === "chomikuj" ? editionResolution(release.details) : null;
   const confirmedEdition =
-    edition?.confidence === "corroborated" ? edition : null;
+    edition?.confidence === "corroborated" &&
+    (edition.release_match === "title" ||
+      edition.release_match === "isbn" ||
+      edition.release_match === "asin")
+      ? edition
+      : null;
   return (
     <span className="release-tags">
       {release.source === "mam" &&
@@ -160,7 +165,10 @@ export default function SourceReleaseDetails({
         </p>
         {edition && (
           <p className="muted release-edition">
-            {edition.confidence === "corroborated"
+            {edition.confidence === "corroborated" &&
+            (edition.release_match === "title" ||
+              edition.release_match === "isbn" ||
+              edition.release_match === "asin")
               ? "Polish edition"
               : "Possible Polish edition"}{" "}
             {editionLabel(edition)}

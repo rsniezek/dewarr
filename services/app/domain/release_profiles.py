@@ -623,8 +623,13 @@ def assess_release(release, work, preferences, medium="all"):
     resolved_confidence = str(resolution.get("confidence") or "")
     resolved_authors = {normalized(a) for a in resolution.get("authors") or []}
     resolution_author_agrees = bool(resolved_authors) and bool(resolved_authors & work_authors)
-    resolution_corroborates = resolved_confidence == "corroborated" and resolution_author_agrees
-    resolution_possible = resolved_confidence == "possible" and resolution_author_agrees
+    resolution_attached = resolution.get("release_match") in {"title", "isbn", "asin"}
+    resolution_corroborates = (
+        resolved_confidence == "corroborated" and resolution_attached and resolution_author_agrees
+    )
+    resolution_possible = (
+        resolved_confidence == "possible" or not resolution_attached
+    ) and resolution_author_agrees
     identity = (
         "corroborated"
         if resolution_corroborates

@@ -195,6 +195,7 @@ def resolution(**overrides) -> dict:
         "language": "pl",
         "matched_by": "original-title",
         "confidence": "corroborated",
+        "release_match": "title",
     }
     base.update(overrides)
     return base
@@ -424,3 +425,40 @@ def test_edition_details_carry_the_polish_description():
     details = edition_details(match, WORK)
     assert details["description"] == "Polski opis książki."
     assert details["language"] == "pl"
+
+
+def test_a_corroborated_edition_linked_only_by_series_volume_keeps_the_file_language_open():
+    result = {
+        "source_id": "folder:17746061:20853",
+        "title": "2021-n036",
+        "folder_id": "20853",
+        "folder_name": "2021-n036",
+        "account_id": "17746061",
+        "files": [
+            {
+                "file_id": "7909890724",
+                "name": (
+                    "Matt Dinniman - [Dungeon Crawler Carl 02] - "
+                    "Carl's Doomsday Scenario (retail) (epub)"
+                ),
+                "size_bytes": 467968,
+            }
+        ],
+    }
+    release = release_from_result(
+        result,
+        resolutions=[
+            resolution(
+                title="Sądny dzień Carla",
+                original_title="Carl's Doomsday Scenario",
+                series="Dungeon Crawler Carl",
+                series_index="2",
+            )
+        ],
+        observed_at=datetime.now(UTC),
+    )
+    assert release.details["edition_resolution"]["release_match"] == "series-volume"
+    assert release.language is None
+    assert "language_basis" not in release.details
+    assessment = assess_release(release, WORK, ReleasePreferences())
+    assert assessment.identity != "corroborated"

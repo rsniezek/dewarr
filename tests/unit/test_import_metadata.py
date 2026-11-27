@@ -172,6 +172,7 @@ def test_polish_import_uses_a_corroborated_edition_description():
     version = SimpleNamespace(language="pl")
     resolution = {
         "confidence": "corroborated",
+        "release_match": "title",
         "description": "Polski opis książki.",
     }
     assert (
@@ -181,6 +182,12 @@ def test_polish_import_uses_a_corroborated_edition_description():
 
     # A possible resolution is not evidence for the file's edition.
     resolution["confidence"] = "possible"
+    assert (
+        edition_description(work, version, [{"details": {"edition_resolution": resolution}}])
+        == "English blurb"
+    )
+    # A series+volume attachment does not prove this file is the Polish edition.
+    resolution["release_match"] = "series-volume"
     assert (
         edition_description(work, version, [{"details": {"edition_resolution": resolution}}])
         == "English blurb"
