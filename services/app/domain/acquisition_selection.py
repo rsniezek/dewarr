@@ -34,6 +34,7 @@ from app.domain.acquisition import (
     validate_request,
 )
 from app.domain.downloaders import (
+    DIRECT_KINDS,
     SETTINGS_LOCK,
     TORRENT_KINDS,
     USENET_KINDS,
@@ -295,8 +296,12 @@ async def prepare(db, user, body, key, *, automatic_evidence=None, recovery_sele
         raise HTTPException(409, "Saved release type does not match its inspected file")
     if artifact.source_key != "slskd" and usenet and route.kind not in USENET_KINDS:
         raise HTTPException(422, "Choose a SABnzbd or NZBGet connection for Usenet releases")
-    if artifact.source_key != "slskd" and not usenet and route.kind not in TORRENT_KINDS:
-        raise HTTPException(422, "Choose a torrent connection for torrent releases")
+    if artifact.source_key != "slskd" and not usenet:
+        if release.protocol == "direct":
+            if route.kind not in DIRECT_KINDS:
+                raise HTTPException(422, "Choose a direct download connection for direct releases")
+        elif route.kind not in TORRENT_KINDS:
+            raise HTTPException(422, "Choose a torrent connection for torrent releases")
     if artifact.source_key == "slskd":
         from app.domain.slskd_connection import integration as soulseek_integration
 

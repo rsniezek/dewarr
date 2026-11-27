@@ -21,6 +21,7 @@ from app.db.models import (
 from app.db.session import session_factory
 from app.domain import download_attempts, download_reviews
 from app.domain.acquisition import RequestSpec, assess
+from app.domain.downloaders import DIRECT_KINDS
 from app.domain.operations import transaction_lock
 from app.importing import automatic
 from app.jobs.queue import enqueue
@@ -69,6 +70,37 @@ async def schedule(db, attempt, join, selections):
 
 async def probe(attempt, selection, downloader):
     credentials = decrypt_secrets(downloader.encrypted_secrets)
+    if downloader.kind in DIRECT_KINDS:
+        from app.adapters.direct import DirectClient
+
+        async with (
+            asyncio.timeout(45),
+            DirectClient(
+                downloader.base_url,
+                credentials.get("token", ""),
+                provider=str(
+                    (selection.frozen.get("release") or {}).get("provider")
+                    or (selection.frozen.get("release") or {}).get("source")
+                    or ""
+                ),
+            ) as client,
+        ):
+            observed = await client.status(str(attempt.id))
+        expected = {f["path"]: f["size_bytes"] for f in selection.frozen["descriptor"]["files"]}
+        if (
+            not observed.completed
+            or {f.relative_path: f.size_bytes for f in observed.files} != expected
+            or observed.total_bytes != selection.frozen["descriptor"]["torrent_bytes"]
+        ):
+            raise HTTPException(
+                409,
+                "The saved direct transfer no longer confirms all completed files; review reuse",
+            )
+        return {
+            "external_id": observed.external_id,
+            "observed_at": datetime.now(UTC).isoformat(),
+            "complete": True,
+        }
     async with asyncio.timeout(45):
         factory = {
             "transmission": download_attempts.TransmissionClient,

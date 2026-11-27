@@ -36,17 +36,18 @@ import BookReaderDetails, {
 import ListChoice from "./ListChoice";
 import Wanted from "./Wanted";
 
-type Provider = "hardcover" | "openlibrary" | "audible" | "custom";
+type Provider = string;
 type Action = "catalog" | "request" | "list" | "sources" | "editions";
 export default function DiscoverBook({ canEdit }: { canEdit: boolean }) {
   const { provider, externalId = "" } = useParams();
   if (provider === "goodreads" || provider === "curation")
     return <GoodreadsBook />;
   if (
-    provider !== "hardcover" &&
-    provider !== "openlibrary" &&
-    provider !== "audible" &&
-    provider !== "custom"
+    !provider ||
+    (provider !== "hardcover" &&
+      provider !== "openlibrary" &&
+      provider !== "audible" &&
+      !provider.startsWith("custom"))
   )
     return (
       <p className="notice">
@@ -212,12 +213,14 @@ function BookPage({
       cache.invalidateQueries({ queryKey: ["lists"] });
     },
   });
-  const sourceName = {
-    hardcover: "Hardcover",
-    openlibrary: "Open Library",
-    audible: "Audible",
-    custom: "Custom metadata",
-  }[provider];
+  const sourceName =
+    {
+      hardcover: "Hardcover",
+      openlibrary: "Open Library",
+      audible: "Audible",
+      custom: "Custom metadata",
+    }[provider] ||
+    (provider.startsWith("custom:") ? provider.slice(7) : provider);
   const externalUrl =
     book?.source_url ||
     (provider === "hardcover"

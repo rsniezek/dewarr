@@ -9,24 +9,28 @@ from app.adapters.catalog_types import BookData, EditionData, SearchPage, cover_
 from app.adapters.contracts import AdapterError, FailureKind
 from app.config import get_settings
 from app.domain.catalog_language import catalog_language
+from app.domain.metadata_providers import endpoint, provider_id, token
 
 
-def book_cache_key(external_id):
+def book_cache_key(external_id, provider="custom"):
     import hmac
 
     from app.domain.corrections import revision
 
     settings = get_settings()
-    token = (
-        settings.custom_metadata_token.get_secret_value() if settings.custom_metadata_token else ""
-    )
-    digest = hmac.new(settings.encryption_key(), token.encode(), hashlib.sha256).hexdigest()
-    return revision(["custom-book", settings.custom_metadata_url, digest, external_id])
+    bearer = token(provider)
+    digest = hmac.new(settings.encryption_key(), bearer.encode(), hashlib.sha256).hexdigest()
+    return revision(["custom-book", endpoint(provider) or "", digest, external_id])
 
 
 class CustomMetadata:
-    def __init__(self, request):
+    def __init__(self, request, provider="custom"):
         self.request = request
+        self.provider = (
+            "custom"
+            if provider in {"custom", "custom:custom"}
+            else provider_id(str(provider).split(":", 1)[-1])
+        )
 
     async def search(self, query, page=1, language=None):
         try:
@@ -43,7 +47,7 @@ class CustomMetadata:
 
     async def _search(self, query, page):
         if page != 1:
-            return SearchPage(provider="custom", items=[], page=page, has_more=False)
+            return SearchPage(provider=self.provider, items=[], page=page, has_more=False)
         value = await self.request("GET", "search", params={"query": query})
         rows = value.get("matches")
         if not isinstance(rows, list) or len(rows) > 100:
@@ -59,7 +63,7 @@ class CustomMetadata:
             # Stable within the endpoint. Detail fetches read only server-cached search results.
             key = hashlib.sha256(
                 json.dumps(
-                    [get_settings().custom_metadata_url, row["title"], authors, identifiers],
+                    [endpoint(self.provider), row["title"], authors, identifiers],
                     sort_keys=True,
                 ).encode()
             ).hexdigest()
@@ -77,7 +81,7 @@ class CustomMetadata:
             )
             books.append(
                 BookData(
-                    provider="custom",
+                    provider=self.provider,
                     external_id=key,
                     title=row["title"],
                     authors=authors,
@@ -88,7 +92,7 @@ class CustomMetadata:
                     editions=[edition],
                 )
             )
-        return SearchPage(provider="custom", items=books, page=page, has_more=False)
+        return SearchPage(provider=self.provider, items=books, page=page, has_more=False)
 
     async def fetch(self, external_id, offset=0):
         # ABS's search contract has no stable detail endpoint. Only server-cached search
@@ -96,7 +100,7 @@ class CustomMetadata:
         from app.db.models import ProviderCache
         from app.db.session import session_factory
 
-        key = book_cache_key(external_id)
+        key = book_cache_key(external_id, self.provider)
         async with session_factory()() as db:
             row = await db.get(ProviderCache, key)
             if row:
@@ -109,7 +113,7 @@ class CustomMetadata:
         )
 
 
-async def remember(page):
+async def remember(page, provider="custom"):
     from datetime import UTC, datetime, timedelta
 
     from sqlalchemy.dialects.postgresql import insert
@@ -120,7 +124,7 @@ async def remember(page):
     async with session_factory()() as db, db.begin():
         for book in page.items:
             values = dict(
-                key=book_cache_key(book.external_id),
+                key=book_cache_key(book.external_id, provider),
                 value=book.model_dump(mode="json"),
                 fetched_at=datetime.now(UTC),
                 expires_at=datetime.now(UTC) + timedelta(hours=1),

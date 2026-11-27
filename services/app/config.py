@@ -44,8 +44,13 @@ class Settings(BaseSettings):
     openlibrary_url: str = "https://openlibrary.org"
     audible_region: str = "us"
     metadata_proxy_url: SecretStr | None = None
+    # Legacy single Audiobookshelf-compatible provider.
     custom_metadata_url: str | None = None
     custom_metadata_token: SecretStr | None = None
+    # Additional named ABS-compatible providers. Each entry:
+    # {"id": "lc", "name": "...", "url": "...", "token": "...",
+    #  "role": "supplemental", "languages": ["pl"]}
+    custom_metadata_providers: list[dict] = Field(default_factory=list)
     nyt_api_key: SecretStr | None = None
     plex_api_origin: str = "https://plex.tv"
     plex_auth_origin: str = "https://app.plex.tv"
@@ -72,6 +77,16 @@ class Settings(BaseSettings):
         from app.adapters.http import configured_url
 
         return configured_url(value) if value else None
+
+    @field_validator("custom_metadata_providers")
+    @classmethod
+    def validate_custom_metadata_providers(cls, values):
+        from app.domain.metadata_providers import CustomMetadataProvider
+
+        providers = [CustomMetadataProvider.model_validate(value) for value in values]
+        if len({provider.id for provider in providers}) != len(providers):
+            raise ValueError("Custom metadata provider ids must be unique")
+        return values
 
     @field_validator("metadata_proxy_url")
     @classmethod

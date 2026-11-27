@@ -88,7 +88,7 @@ async def inherit(db, user, spec, profile, options, *, include_fallback=True):
             and downloader_id == preferences.downloader_id
         )
     if not downloader_id:
-        for protocol in ("torrent", "nzb", "soulseek"):
+        for protocol in ("torrent", "nzb", "direct", "soulseek"):
             downloader_id = await protocol_default(db, preferences, protocol)
             if downloader_id:
                 break
@@ -153,20 +153,30 @@ async def other_client(db, preferences, primary):
     if protocol == "soulseek":
         return None
     wanted = "nzb" if protocol == "torrent" else "torrent"
-    other_id = await protocol_default(db, preferences, wanted)
-    if not other_id or other_id == primary.id:
-        return None
-    try:
-        other = await connection_or_404(db, other_id)
-    except HTTPException:
-        return None
-    if not other.enabled or other.status != "connected" or client_protocol(other.kind) != wanted:
-        return None
-    try:
-        mapped_path(other, other.config["save_path"], await import_sources(db))
-    except HTTPException:
-        return None
-    return other
+    # A direct sidecar is a distinct protocol too. Prefer the established
+    # torrent <-> Usenet fallback, then a direct client when one is configured.
+    candidates = [wanted] + (["direct"] if protocol != "direct" else [])
+    if protocol == "direct":
+        candidates = ["torrent", "nzb"]
+    for candidate in candidates:
+        other_id = await protocol_default(db, preferences, candidate)
+        if not other_id or other_id == primary.id:
+            continue
+        try:
+            other = await connection_or_404(db, other_id)
+        except HTTPException:
+            continue
+        if (
+            other.enabled
+            and other.status == "connected"
+            and client_protocol(other.kind) == candidate
+        ):
+            try:
+                mapped_path(other, other.config["save_path"], await import_sources(db))
+            except HTTPException:
+                continue
+            return other
+    return None
 
 
 async def verified_destination(db, user, medium, mapping, destination_id):

@@ -3,9 +3,20 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import or_
 
-Provider = Literal["hardcover", "openlibrary", "audible", "custom"]
+# Built-ins plus configured ``custom:<slug>`` providers. A provider id is an
+# opaque configuration name; it is never a branch in the catalog core.
+Provider = str
 CATALOG_PROVIDERS = ("hardcover", "openlibrary", "audible", "custom")
+
+
+def provider_scope(column):
+    return or_(column.in_(CATALOG_PROVIDERS), column.like("custom:%"))
+
+
+def is_custom_provider(provider: str) -> bool:
+    return str(provider or "").split(":", 1)[0] == "custom"
 
 
 def year(value) -> int | None:

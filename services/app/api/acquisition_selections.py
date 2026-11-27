@@ -16,6 +16,7 @@ from app.domain import automatic_dispatch, manual_pack
 from app.domain.acquisition_selection import SelectionInput
 from app.domain.destination_defaults import configured_destinations
 from app.domain.downloaders import (
+    DIRECT_KINDS,
     TORRENT_KINDS,
     USENET_KINDS,
     client_protocol,
@@ -176,7 +177,7 @@ async def options(user: Member, db: Database):
     for row in await db.scalars(
         select(Integration)
         .where(
-            Integration.kind.in_([*TORRENT_KINDS, "slskd", *USENET_KINDS]),
+            Integration.kind.in_([*TORRENT_KINDS, "slskd", *USENET_KINDS, *DIRECT_KINDS]),
             Integration.owner_id.is_(None),
             Integration.deleted_at.is_(None),
             Integration.enabled.is_(True),

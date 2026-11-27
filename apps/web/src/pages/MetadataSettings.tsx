@@ -252,6 +252,11 @@ export default function MetadataSettings({
 
 function PreferenceForm({ value }: { value: Preferences }) {
   const client = useQueryClient();
+  const providers = useQuery({
+    queryKey: ["metadata-capabilities"],
+    queryFn: async () => result(await api.GET("/api/metadata/capabilities")),
+    staleTime: 300_000,
+  });
   const [settings, setSettings] = useState(value);
   const [saved, setSaved] = useState(false);
   const save = useMutation({
@@ -292,6 +297,14 @@ function PreferenceForm({ value }: { value: Preferences }) {
           >
             <option value="hardcover">Hardcover</option>
             <option value="openlibrary">Open Library</option>
+            {providers.data?.custom_providers?.map((provider) => (
+              <option value={provider.id} key={provider.id}>
+                {provider.name}
+                {provider.languages?.length
+                  ? ` (${provider.languages.join(", ")})`
+                  : ""}
+              </option>
+            ))}
           </select>
         </label>
         <label>

@@ -7,9 +7,23 @@ import type { components } from "../api/schema";
 import SourceReleaseDownload from "./SourceReleaseDownload";
 import { transferSize } from "../pages/DownloadConstraints";
 import BookDialog from "./BookDialog";
+import {
+  editionLabel,
+  editionResolution,
+  matchBasisLabel,
+  queryKeyLabel,
+} from "../sourceEvidence";
 
 type Item = components["schemas"]["BookSearchView"]["items"][number];
 export function ReleaseTags({ release }: { release: Item["release"] }) {
+  const edition = editionResolution(release.details);
+  const confirmedEdition =
+    edition?.confidence === "corroborated" &&
+    (edition.release_match === "title" ||
+      edition.release_match === "isbn" ||
+      edition.release_match === "asin")
+      ? edition
+      : null;
   return (
     <span className="release-tags">
       {release.source === "mam" &&
@@ -18,6 +32,22 @@ export function ReleaseTags({ release }: { release: Item["release"] }) {
         )}
       {release.source === "mam" && release.vip && (
         <span className="release-tag vip">VIP</span>
+      )}
+      {confirmedEdition && (
+        <span
+          className="release-tag edition"
+          title={`translated edition ${editionLabel(confirmedEdition)}`}
+        >
+          Edition
+        </span>
+      )}
+      {release.source === "direct" && release.details?.single_file === true && (
+        <span
+          className="release-tag"
+          title="Only this matching file is downloaded"
+        >
+          Single file
+        </span>
       )}
     </span>
   );
@@ -41,8 +71,11 @@ export default function SourceReleaseDetails({
 }) {
   const [tab, setTab] = useState("Description");
   const tabsId = useId();
-  const tabs = ["Description", "Media info", "Details"];
   const original = item.release;
+  const folderSourceId =
+    typeof original.details?.folder_source_id === "string"
+      ? original.details.folder_source_id
+      : "";
   const detail = useQuery({
     queryKey: ["mam-release", original.source_id],
     enabled: original.source === "mam" && item.current_connection,
@@ -55,8 +88,51 @@ export default function SourceReleaseDetails({
     staleTime: 60_000,
     retry: false,
   });
+  const folderUrl = useQuery({
+    queryKey: [
+      "direct-folder-url",
+      searchId,
+      item.id,
+      folderSourceId || original.source_id,
+    ],
+    enabled: original.source === "direct" && item.current_connection,
+    queryFn: async () =>
+      result(
+        await api.GET(
+          "/api/source-searches/{search_id}/results/{result_id}/folder-url",
+          {
+            params: {
+              path: { search_id: searchId, result_id: item.id },
+            },
+          },
+        ),
+      ),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
   const release = detail.data || original;
   const mam = release.source === "mam" ? release : null;
+  const direct = release.source === "direct" ? release : null;
+  const directFiles = direct?.files ?? [];
+  const directWebUrl =
+    typeof direct?.details?.web_url === "string" ? direct.details.web_url : "";
+  const directUploader =
+    typeof direct?.details?.account_name === "string"
+      ? direct.details.account_name
+      : "";
+  const directFolderUrl = folderUrl.data?.web_url || "";
+  const directPath = folderUrl.data?.path?.join(" / ") || "";
+  // "Media info" is MAM metadata; direct folders have no such block, and an
+  // always-empty tab made the dialog look broken. Show the file list instead.
+  const tabs = ["Description", ...(mam ? ["Media info"] : []), "Details"];
+  const activeTab = tabs.includes(tab) ? tab : tabs[0];
+  const edition = editionResolution(release.details);
+  const authorBasis =
+    release.details?.author_basis === "release_title"
+      ? "from release name"
+      : release.details?.author_basis === "edition_resolution"
+        ? "from the resolved translated edition"
+        : "";
   return (
     <BookDialog
       title="Release details"
@@ -66,15 +142,35 @@ export default function SourceReleaseDetails({
       <article className="release-detail">
         <div className="release-detail-title">
           <span className="eyebrow">
-            {release.source === "mam" ? "MAM" : release.source} · Rank{" "}
-            {rank + 1}
+            {release.source === "mam"
+              ? "MAM"
+              : release.source === "direct"
+                ? (release.provider || "DIRECT SIDECAR").toUpperCase()
+                : release.source}{" "}
+            · Rank {rank + 1}
           </span>
           <ReleaseTags release={release} />
         </div>
         <h2>{release.title}</h2>
         <p className="muted">
           {release.authors?.join(", ") || "Author not supplied"}
+          {release.authors?.length && authorBasis ? ` · ${authorBasis}` : ""}
         </p>
+        {edition && (
+          <p className="muted release-edition">
+            {edition.confidence === "corroborated" &&
+            (edition.release_match === "title" ||
+              edition.release_match === "isbn" ||
+              edition.release_match === "asin")
+              ? `${(edition.language || "translated").toUpperCase()} edition`
+              : `Possible ${(edition.language || "translated").toUpperCase()} edition`}{" "}
+            {editionLabel(edition)}
+            {edition.matched_by
+              ? ` · matched by ${matchBasisLabel(edition.matched_by)}`
+              : ""}
+            {edition.confidence ? ` · ${edition.confidence}` : ""}
+          </p>
+        )}
         <dl className="release-decision-facts">
           <div>
             <dt>Format</dt>
@@ -93,7 +189,9 @@ export default function SourceReleaseDetails({
             <dd>
               {release.protocol === "soulseek"
                 ? "Peer online"
-                : `${release.seeders ?? "Unknown"} seeders`}
+                : release.protocol === "direct"
+                  ? "Direct download"
+                  : `${release.seeders ?? "Unknown"} seeders`}
             </dd>
           </div>
           <div>
@@ -103,6 +201,16 @@ export default function SourceReleaseDetails({
         </dl>
         {!!item.assessment.blocked.length && (
           <p className="notice error">{item.assessment.blocked.join(" · ")}</p>
+        )}
+        {!!item.assessment.explanation.length && (
+          <div className="release-explanation">
+            <h3>Match evidence</h3>
+            <ul>
+              {item.assessment.explanation.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          </div>
         )}
         <div className="release-detail-actions">
           {canAcquire && (
@@ -131,6 +239,15 @@ export default function SourceReleaseDetails({
               View on MAM <ExternalLink size={14} />
             </a>
           )}
+          {direct && directFolderUrl ? (
+            <a href={directFolderUrl} target="_blank" rel="noreferrer">
+              Open folder on the source <ExternalLink size={14} />
+            </a>
+          ) : direct && directWebUrl ? (
+            <a href={directWebUrl} target="_blank" rel="noreferrer">
+              Open provider page <ExternalLink size={14} />
+            </a>
+          ) : null}
         </div>
         {detail.isFetching && (
           <p className="muted" role="status">
@@ -162,9 +279,9 @@ export default function SourceReleaseDetails({
               key={name}
               id={`${tabsId}-tab-${index}`}
               role="tab"
-              aria-selected={tab === name}
+              aria-selected={activeTab === name}
               aria-controls={`${tabsId}-panel-${index}`}
-              tabIndex={tab === name ? 0 : -1}
+              tabIndex={activeTab === name ? 0 : -1}
               onClick={() => setTab(name)}
               onKeyDown={(event) => {
                 const next =
@@ -192,14 +309,16 @@ export default function SourceReleaseDetails({
           className="release-tab-panel"
           role="tabpanel"
           tabIndex={0}
-          id={`${tabsId}-panel-${tabs.indexOf(tab)}`}
-          aria-labelledby={`${tabsId}-tab-${tabs.indexOf(tab)}`}
+          id={`${tabsId}-panel-${tabs.indexOf(activeTab)}`}
+          aria-labelledby={`${tabsId}-tab-${tabs.indexOf(activeTab)}`}
         >
-          {tab === "Description" && (
+          {activeTab === "Description" && (
             <ReleaseDescription text={release.description} />
           )}
-          {tab === "Media info" && <ReleaseMediaInfo text={mam?.media_info} />}
-          {tab === "Details" && (
+          {activeTab === "Media info" && (
+            <ReleaseMediaInfo text={mam?.media_info} />
+          )}
+          {activeTab === "Details" && (
             <>
               <dl className="release-facts">
                 {Object.entries({
@@ -215,9 +334,33 @@ export default function SourceReleaseDetails({
                     release.size_bytes == null
                       ? "Unknown"
                       : transferSize(release.size_bytes),
-                  Seeds: release.seeders?.toLocaleString() ?? "Unknown",
+                  ...(release.protocol === "direct"
+                    ? { Availability: "Direct download" }
+                    : {
+                        Seeds: release.seeders?.toLocaleString() ?? "Unknown",
+                      }),
                   Narrators: release.narrators?.join(", ") || "Not supplied",
                   Language: release.language || "Not supplied",
+                  ...(edition
+                    ? {
+                        "Translated title": edition.title || "Not supplied",
+                        "Original title":
+                          edition.original_title || "Not supplied",
+                        "Matched by": edition.matched_by
+                          ? matchBasisLabel(edition.matched_by)
+                          : "Not supplied",
+                        Resolution: edition.confidence || "Not supplied",
+                        ...(edition.series
+                          ? {
+                              Series: `${edition.series}${
+                                edition.series_index
+                                  ? ` · ${edition.series_index}`
+                                  : ""
+                              }`,
+                            }
+                          : {}),
+                      }
+                    : {}),
                   ...(mam
                     ? {
                         Leechers: mam.leechers?.toLocaleString() ?? "Unknown",
@@ -235,6 +378,24 @@ export default function SourceReleaseDetails({
                             .join(", ") || "Not supplied",
                       }
                     : {}),
+                  ...(item.query_keys?.length
+                    ? {
+                        "Found by": item.query_keys
+                          .map(queryKeyLabel)
+                          .join(", "),
+                      }
+                    : {}),
+                  ...(direct
+                    ? {
+                        Folder: direct.folder_name || "Not supplied",
+                        Provider: directUploader || "Not supplied",
+                        "Source ID": direct.source_id,
+                        ...(directPath ? { Path: directPath } : {}),
+                        Files: directFiles.length
+                          ? `${directFiles.length.toLocaleString()} listed`
+                          : "None listed",
+                      }
+                    : {}),
                 }).map(([label, value]) => (
                   <div key={label}>
                     <dt>{label}</dt>
@@ -242,6 +403,44 @@ export default function SourceReleaseDetails({
                   </div>
                 ))}
               </dl>
+              {direct && (
+                <div className="release-contents">
+                  <h3>Contents</h3>
+                  {directFiles.length ? (
+                    <>
+                      <ul className="release-files">
+                        {directFiles.slice(0, 100).map((file) => (
+                          <li key={file.file_id}>
+                            <span>{file.name}</span>
+                            <span className="release-file-size">
+                              {transferSize(file.size_bytes)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      {directFiles.length > 100 && (
+                        <p className="muted">
+                          Showing 100 of {directFiles.length.toLocaleString()}{" "}
+                          listed files.
+                        </p>
+                      )}
+                      <p className="muted">
+                        {direct.details?.single_file === true
+                          ? "Only the matching file listed here is downloaded; the folder may contain more."
+                          : "Only the matching files listed here are downloaded; the folder may contain more."}
+                      </p>
+                      {!direct.size_exact && (
+                        <p className="muted">
+                          Search listing sizes are KB-rounded; the exact file
+                          list and sizes are fetched before download.
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="muted">The source did not list any files.</p>
+                  )}
+                </div>
+              )}
             </>
           )}
         </section>

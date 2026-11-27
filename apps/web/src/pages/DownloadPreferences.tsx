@@ -259,6 +259,7 @@ function Editor({
               "downloader_id",
               "torrent_downloader_id",
               "usenet_downloader_id",
+              "direct_downloader_id",
               "ebook_destination_id",
               "audio_destination_id",
             ]);

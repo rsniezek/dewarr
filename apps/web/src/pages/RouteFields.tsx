@@ -10,6 +10,7 @@ type Overrides = components["schemas"]["PreferenceOverrides"];
 export const routeLabels = {
   torrent_downloader_id: "Default torrent downloader",
   usenet_downloader_id: "Default Usenet downloader",
+  direct_downloader_id: "Default direct downloader",
   ebook_destination_id: "Default ebook destination",
   audio_destination_id: "Default audiobook destination",
 } as const;
@@ -17,6 +18,7 @@ type Field = keyof typeof routeLabels;
 const downloaderFields = [
   { field: "torrent_downloader_id", protocol: "torrent" },
   { field: "usenet_downloader_id", protocol: "nzb" },
+  { field: "direct_downloader_id", protocol: "direct" },
 ] as const;
 type DestinationChoice = {
   id: string;
@@ -29,18 +31,21 @@ type DownloaderChoice = { id: string; name: string; protocol?: string };
 function protocolFor(field: Field) {
   if (field === "torrent_downloader_id") return "torrent";
   if (field === "usenet_downloader_id") return "nzb";
+  if (field === "direct_downloader_id") return "direct";
   return null;
 }
 
 export function protocolPreference(
   preferences: Partial<Preferences> | undefined,
-  protocol: "torrent" | "nzb",
+  protocol: "torrent" | "nzb" | "direct",
   downloaders: DownloaderChoice[] = [],
 ) {
   const specific =
     protocol === "torrent"
       ? preferences?.torrent_downloader_id
-      : preferences?.usenet_downloader_id;
+      : protocol === "nzb"
+        ? preferences?.usenet_downloader_id
+        : preferences?.direct_downloader_id;
   if (specific) return specific;
   const legacy = preferences?.downloader_id;
   const client = downloaders.find((item) => item.id === legacy);
@@ -59,6 +64,8 @@ export function primaryDownloaderPreference(
     preferences?.downloader_id ||
     preferences?.usenet_downloader_id ||
     protocolPreference(preferences, "nzb", downloaders) ||
+    preferences?.direct_downloader_id ||
+    protocolPreference(preferences, "direct", downloaders) ||
     chooseRoute(downloaders.filter((item) => item.protocol === "soulseek"))?.id
   );
 }
@@ -66,6 +73,7 @@ export function primaryDownloaderPreference(
 export function downloaderLabel(item: { name: string; protocol?: string }) {
   if (item.protocol === "nzb") return `${item.name} · Usenet`;
   if (item.protocol === "torrent") return `${item.name} · Torrents`;
+  if (item.protocol === "direct") return `${item.name} · Direct`;
   return item.name;
 }
 

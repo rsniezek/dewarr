@@ -35,7 +35,9 @@ router = APIRouter(prefix="/downloaders", tags=["downloaders"])
 
 class DownloaderInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget"] = "qbittorrent"
+    kind: Literal["qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "direct"] = (
+        "qbittorrent"
+    )
     name: str = Field(default="qBittorrent", min_length=1, max_length=120)
     base_url: str = Field(max_length=2000)
     username: SecretStr | None = Field(default=None, min_length=1, max_length=300)
@@ -87,7 +89,7 @@ class DownloaderMappingView(DownloadMapping):
 
 class DownloaderView(BaseModel):
     id: UUID
-    kind: Literal["qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "slskd"]
+    kind: Literal["qbittorrent", "transmission", "deluge", "sabnzbd", "nzbget", "slskd", "direct"]
     name: str
     base_url: str
     enabled: bool
@@ -269,6 +271,12 @@ async def save(body, admin, db, connection_id=None):
             secrets = {"api_key": body.api_key.get_secret_value()}
         if not secrets.get("api_key"):
             raise HTTPException(422, "Enter an API key when connecting SABnzbd")
+    elif body.kind in downloaders.DIRECT_KINDS:
+        # The sidecar holds the provider account; dewarr only keeps an optional
+        # shared bearer token for the local API.
+        secrets = decrypt_secrets(row.encrypted_secrets) if same_endpoint else {}
+        if body.api_key:
+            secrets = {"token": body.api_key.get_secret_value()}
     else:
         secrets = (
             decrypt_secrets(row.encrypted_secrets)
@@ -292,6 +300,12 @@ async def save(body, admin, db, connection_id=None):
         # Availability is not a credential or route edit. Keep existing transfers'
         # frozen configuration valid while new selections/dispatch check enabled.
         row.enabled = body.enabled
+        if row.kind in downloaders.DIRECT_KINDS:
+            # One endpoint serves search and download; keep the source row in
+            # step so a disabled sidecar also stops being searched.
+            from app.domain import direct_connection
+
+            await direct_connection.sync_source(db, row)
         db.add(AuditEvent(actor_id=admin.id, action="downloader.saved", entity_id=row.id))
         await db.commit()
         return view(row, await import_sources(db))
@@ -307,7 +321,7 @@ async def save(body, admin, db, connection_id=None):
         or (previous_config.get("save_path", "") if same_folder else ""),
         "category": body.category,
         "mappings": mappings,
-        "client_managed": body.save_path is None,
+        "client_managed": body.save_path is None and body.kind not in downloaders.DIRECT_KINDS,
     }
     row.credential_generation += 1
     row.capabilities = {}
@@ -315,6 +329,10 @@ async def save(body, admin, db, connection_id=None):
     row.last_checked_at = None
     # Preserve active diagnostic leases and cooldowns across configuration edits.
     await db.flush()
+    if row.kind in downloaders.DIRECT_KINDS:
+        from app.domain import direct_connection
+
+        await direct_connection.sync_source(db, row)
     await prune_unused_sources(
         db,
         admin.id,
@@ -352,8 +370,14 @@ async def test_connection(connection_id: UUID, admin: Admin, db: Database):
     except AdapterError as error:
         raise adapter_http_error(error) from error
     row = await downloaders.transfer_connection(db, connection_id)
-    if row.enabled and row.status == "connected":
+    if row.kind in downloaders.DIRECT_KINDS:
+        from app.domain import direct_connection
+
+        await direct_connection.sync_source(db, row)
+    connected = row.enabled and row.status == "connected"
+    if connected:
         await enqueue(db, "organization.verify-download-routes", user_id=str(user_id))
+    if connected or row.kind in downloaders.DIRECT_KINDS:
         await db.commit()
     return view(row, await import_sources(db))
 

@@ -44,6 +44,7 @@ backups/
 !/docs/STORAGE-COMPATIBILITY.md
 !/docs/LIBRARY-FOLDERS.md
 !/docs/METADATA-SOURCES.md
+!/docs/direct-sidecar-contract.md
 
 # Publish only reusable build, catalog, and test tools.
 /scripts/*.py

@@ -43,3 +43,17 @@ def test_review_message_names_the_miss():
     text = review_message([{"name": "Soulseek", "message": "No eligible release"}])
     assert text.startswith("Request added. No automatic release was found")
     assert "Soulseek: No eligible release" in text
+
+
+def test_direct_priority_matches_a_legacy_source_key_and_new_direct_keys():
+    connected = {"alpha-sidecar", "direct:abc", "mam"}
+    assert search_order(
+        ["direct", "mam"],
+        connected,
+        roots_by_key={"alpha-sidecar": "direct", "mam": "mam", "direct:abc": "direct"},
+    ) == ["alpha-sidecar", "direct:abc", "mam"]
+    # New direct sources already use the protocol prefix.
+    assert search_order(["direct", "mam"], {"direct:abc", "mam"}) == [
+        "direct:abc",
+        "mam",
+    ]

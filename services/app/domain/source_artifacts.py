@@ -134,16 +134,21 @@ async def persist_file_list(user_id, release, generation):
         return row.id
 
 
+# Torrent and NZB artifacts store their original file; direct sources freeze a
+# JSON file list under the same digest contract.
+CONTENT_KEYS = ("torrent", "nzb", "manifest")
+
+
 def artifact_bytes(row):
-    """Verified bytes for internal dispatch or explicit owner-authorized torrent export."""
+    """Verified bytes for internal dispatch or explicit owner-authorized export."""
     try:
         secrets = decrypt_secrets(row.encrypted_content)
-        encoded = secrets.get("torrent") or secrets.get("nzb")
+        encoded = next((secrets[key] for key in CONTENT_KEYS if secrets.get(key)), None)
         content = base64.b64decode(encoded, validate=True)
         if hashlib.sha256(content).hexdigest() != row.sha256:
             raise ValueError("Digest mismatch")
         return content
     except Exception as error:
         raise AdapterError(
-            FailureKind.PARSER, "Stored torrent integrity could not be verified."
+            FailureKind.PARSER, "Stored release integrity could not be verified."
         ) from error

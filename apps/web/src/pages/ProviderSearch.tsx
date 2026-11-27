@@ -52,25 +52,26 @@ export default function ProviderSearch({
   };
   const q = params.get("q") || "";
   const selectedProvider = params.get("provider");
-  const provider =
-    selectedProvider === "hardcover" ||
-    selectedProvider === "openlibrary" ||
-    selectedProvider === "audible" ||
-    selectedProvider === "custom"
-      ? selectedProvider
-      : "automatic";
   const [input, setInput] = useState(q);
   const [selected, setSelected] = useState<Book | null>(null);
   const selectedButton = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    setInput(q);
-    setSelected(null);
-  }, [q, provider]);
   const capabilities = useQuery({
     queryKey: ["metadata-capabilities"],
     queryFn: async () => result(await api.GET("/api/metadata/capabilities")),
     staleTime: 300_000,
   });
+  const customProviders = capabilities.data?.custom_providers ?? [];
+  const provider =
+    selectedProvider === "hardcover" ||
+    selectedProvider === "openlibrary" ||
+    selectedProvider === "audible" ||
+    customProviders.some((item) => item.id === selectedProvider)
+      ? (selectedProvider as string)
+      : "automatic";
+  useEffect(() => {
+    setInput(q);
+    setSelected(null);
+  }, [q, provider]);
   const local = useQuery({
     queryKey: ["works", "global-search", q],
     queryFn: async () =>
@@ -177,9 +178,14 @@ export default function ProviderSearch({
             <option value="hardcover">Hardcover</option>
             <option value="openlibrary">Open Library</option>
             <option value="audible">Audiobook recordings</option>
-            {capabilities.data?.custom_metadata && (
-              <option value="custom">Regional / custom catalog</option>
-            )}
+            {capabilities.data?.custom_providers?.map((item) => (
+              <option value={item.id} key={item.id}>
+                {item.name}
+                {item.languages?.length
+                  ? ` (${item.languages.join(", ")})`
+                  : ""}
+              </option>
+            ))}
           </select>
         </label>
         <button className="primary" disabled={!input.trim()}>

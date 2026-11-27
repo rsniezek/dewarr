@@ -11,7 +11,11 @@ def release_keys(release, descriptor=None):
     if hasattr(release, "model_dump"):
         release = release.model_dump(mode="json")
     source = release["source"] + (
-        ":" + str(release["indexer_id"]) if release.get("indexer_id") else ""
+        ":" + str(release["indexer_id"])
+        if release.get("indexer_id")
+        else ":" + str(release["provider"])
+        if release.get("provider")
+        else ""
     )
     keys = {"release:" + fingerprint({"source": source, "id": release["source_id"]})}
     for field in ("infohash_v1", "infohash_v2", "artifact_sha256"):

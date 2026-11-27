@@ -45,9 +45,13 @@ def catalog_endpoint(provider):
         "audible-storefront": f"https://www.audible.{MARKETPLACES[settings.audible_region]}",
         "audnexus": "https://api.audnex.us",
         "nyt": "https://api.nytimes.com",
-        "custom": settings.custom_metadata_url,
     }
-    endpoint = endpoints.get(provider)
+    if provider == "custom" or str(provider).startswith("custom:"):
+        from app.domain.metadata_providers import endpoint as custom_endpoint
+
+        endpoint = custom_endpoint(provider)
+    else:
+        endpoint = endpoints.get(provider)
     if not endpoint:
         raise AdapterError(FailureKind.UNSUPPORTED, "This metadata source is not configured")
     return endpoint
@@ -93,8 +97,10 @@ class CatalogGateway:
     ):
         settings = get_settings()
         endpoint = catalog_endpoint(provider)
-        if provider == "custom" and settings.custom_metadata_token:
-            token = settings.custom_metadata_token.get_secret_value()
+        if str(provider).startswith("custom"):
+            from app.domain.metadata_providers import token as custom_token
+
+            token = custom_token(provider)
         self.api_key = (
             settings.nyt_api_key.get_secret_value()
             if provider == "nyt" and settings.nyt_api_key

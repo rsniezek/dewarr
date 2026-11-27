@@ -207,6 +207,15 @@ async def delete_downloader(
         source = await db.get(SourceConnection, "slskd", with_for_update=True)
         if source and not source.deleted_at:
             retire_source(source)
+    if row.kind in downloaders.DIRECT_KINDS:
+        source = await db.scalar(
+            select(SourceConnection).where(SourceConnection.integration_id == row.id)
+        )
+        if source:
+            await transaction_lock(db, f"source:{source.key}")
+            source = await db.get(SourceConnection, source.key, with_for_update=True)
+            if source and not source.deleted_at:
+                retire_source(source)
     await retire_downloader(db, row)
     db.add(AuditEvent(actor_id=admin.id, action="downloader.deleted", entity_id=row.id))
     await db.commit()

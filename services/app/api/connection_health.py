@@ -52,7 +52,7 @@ async def connections(user: CurrentUser, db: Database):
         )
     ).all()
     for row in sources:
-        if row.key not in SOURCE_NAMES:
+        if row.key not in SOURCE_NAMES and row.source_type != "direct":
             continue
         status = connection_status(row)
         message = message_for(status)
@@ -72,11 +72,15 @@ async def connections(user: CurrentUser, db: Database):
         items.append(
             ConnectionHealthItem(
                 key=row.key,
-                name=SOURCE_NAMES[row.key],
+                name=row.name or SOURCE_NAMES.get(row.key, row.key),
                 status=status,
                 message=message,
                 checked_at=row.last_checked_at,
-                settings_url="/settings#sources" if admin else None,
+                settings_url=(
+                    "/settings#downloaders" if row.source_type == "direct" else "/settings#sources"
+                )
+                if admin
+                else None,
             )
         )
         if row.key == "mam" and row.proxy_url:
@@ -88,7 +92,13 @@ async def connections(user: CurrentUser, db: Database):
                     status=status,
                     message=(detail if admin and status != "stale" else message_for(status)),
                     checked_at=checked,
-                    settings_url="/settings#sources" if admin else None,
+                    settings_url=(
+                        "/settings#downloaders"
+                        if row.source_type == "direct"
+                        else "/settings#sources"
+                    )
+                    if admin
+                    else None,
                 )
             )
     clients = (

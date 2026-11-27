@@ -24,7 +24,11 @@ async def configured_clients(db):
 
 
 async def protocol_default(db, preferences, protocol):
-    field = {"torrent": "torrent_downloader_id", "nzb": "usenet_downloader_id"}.get(protocol)
+    field = {
+        "torrent": "torrent_downloader_id",
+        "nzb": "usenet_downloader_id",
+        "direct": "direct_downloader_id",
+    }.get(protocol)
     if field and (saved := getattr(preferences, field)):
         return saved
     if preferences.downloader_id:

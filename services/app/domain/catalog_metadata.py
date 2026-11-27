@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import select
 
-from app.adapters.catalog_types import CATALOG_PROVIDERS, BookData
+from app.adapters.catalog_types import BookData, provider_scope
 from app.db.models import (
     ListCatalogBinding,
     MetadataSettings,
@@ -24,7 +24,7 @@ FIELDS = ("title", "authors", "description", "publication_year", "language", "co
 
 
 class MetadataPreferences(BaseModel):
-    primary: Literal["hardcover", "openlibrary"] = "hardcover"
+    primary: str = "hardcover"
     automatic_enrichment: bool = True
     recording_enrichment: bool = True
     automatic_edition_lookup: bool = True
@@ -39,6 +39,17 @@ class MetadataPreferences(BaseModel):
     filter_language: bool = False
     covers: Literal["automatic", "hardcover", "openlibrary"] = "automatic"
     field_providers: dict[str, Literal["hardcover", "openlibrary"]] = Field(default_factory=dict)
+
+    @field_validator("primary")
+    @classmethod
+    def primary_provider(cls, value):
+        if value in {"hardcover", "openlibrary"}:
+            return value
+        from app.domain.metadata_providers import by_id
+
+        if by_id(value) is None:
+            raise ValueError("Choose a configured metadata provider")
+        return value
 
     @field_validator("field_providers")
     @classmethod
@@ -65,7 +76,7 @@ async def resolve_fields(db, work, settings):
             .join(Work, Work.id == WorkMetadataSource.work_id)
             .where(
                 WorkMetadataSource.work_id.in_(family_ids(work.id)),
-                WorkMetadataSource.provider.in_(CATALOG_PROVIDERS),
+                provider_scope(WorkMetadataSource.provider),
                 WorkMetadataSource.accepted.is_(True),
                 Work.catalog_public.is_(True) if work.catalog_public else True,
             )
@@ -88,7 +99,10 @@ async def resolve_fields(db, work, settings):
         )
         # Supplemental sources fill gaps only; they never redefine Hardcover identity or
         # overwrite populated library metadata merely because that source lacks a field.
-        if selected and selected.provider in {"audible", "custom"} and getattr(work, field):
+        supplemental = bool(
+            selected and (selected.provider == "audible" or selected.provider.startswith("custom"))
+        )
+        if supplemental and getattr(work, field):
             continue
         if selected:
             value = selected.snapshot[field]
@@ -259,7 +273,7 @@ async def attach_source(db, work, book, *, explicit=False, verified_match=False)
                         Version.medium == "audio",
                         Version.identifiers["asin"].astext == edition.identifiers["asin"],
                         WorkMetadataSource.accepted.is_(True),
-                        WorkMetadataSource.provider.in_(CATALOG_PROVIDERS),
+                        provider_scope(WorkMetadataSource.provider),
                         ProviderObject.match_status == "matched",
                     )
                 )
