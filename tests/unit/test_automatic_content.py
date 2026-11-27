@@ -164,3 +164,32 @@ def test_named_whole_m4b_can_be_selected_from_flat_author_pack(omitted, held):
         group, files, {"title": "Writer collection"}, omitted_audio_paths=omitted
     )
     assert bool(reason) is held
+
+
+def test_completed_manifest_accepts_a_long_numbered_chapter_prefix_without_totals():
+    names = [
+        f"Dinniman Matt - Dungeon Crawler Carl Sądny Dzień Carla Odcinek {i:03}"
+        for i in range(1, 25)
+    ]
+    files = {
+        name: {
+            "path": name,
+            "state": "inspected",
+            "extension": "mp3",
+            "technical": {"tags": {"track": str(i)}},
+        }
+        for i, name in enumerate(names, 1)
+    }
+    group = SimpleNamespace(
+        medium="audio",
+        title=None,
+        files=[SimpleNamespace(path=name) for name in names],
+    )
+    assert (
+        content_reason(
+            group,
+            files,
+            {"title": "Dinniman Matt - Dungeon Crawler Carl -2- Sądny Dzień Carla"},
+        )
+        is None
+    )
