@@ -661,13 +661,42 @@ def test_indexer_missing_subtitle_requires_exact_author_title_pair(title, expect
 
 def test_query_provenance_prefers_polish_edition_queries_for_a_polish_request():
     assert query_priority(["edition:title:0"], "pl") == 0
-    assert query_priority(["edition:series:1"], "pl") == 0
-    assert query_priority(["series:0"], "pl") == 1
-    assert query_priority(["book"], "pl") == 2
+    assert query_priority(["edition:series:1"], "pl") == 1
+    assert query_priority(["series:0"], "pl") == 2
+    assert query_priority(["book"], "pl") == 3
     assert query_priority(["book"], "en") == 0
     assert query_priority(["series:0"], "en") == 1
     assert query_priority(["edition:title:0"], "en") == 2
-    assert query_priority([], "pl") == 1
+    assert query_priority([], "pl") == 2
+
+
+def test_a_translated_title_outranks_the_shared_polish_series_query():
+    preferences = ReleasePreferences(language="pl")
+    title_query = candidate(id=1, seeders=0, filetype="MP3")
+    series_query = candidate(id=2, seeders=100, filetype="M4B")
+    catalog_series = candidate(id=3, seeders=1000, filetype="M4B")
+    title_key = ranking_key(
+        title_query,
+        assess_release(title_query, WORK, preferences),
+        preferences,
+        query_keys=["edition:title:0"],
+    )
+    series_key = ranking_key(
+        series_query,
+        assess_release(series_query, WORK, preferences),
+        preferences,
+        query_keys=["edition:series:1"],
+    )
+    catalog_key = ranking_key(
+        catalog_series,
+        assess_release(catalog_series, WORK, preferences),
+        preferences,
+        query_keys=["series:0"],
+    )
+    # The shared series name can still return English files; the translated
+    # title only names the Polish edition, so it wins even without the
+    # preferred format or seeders.
+    assert title_key < series_key < catalog_key
 
 
 def test_query_provenance_precedes_preferences_but_not_identity():

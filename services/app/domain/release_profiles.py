@@ -771,24 +771,33 @@ def source_popularity(release):
 def query_priority(query_keys, language):
     """Prefer the query that is most likely to name the requested edition.
 
-    A Polish request puts results from a Polish-edition title/series query
-    first and the English catalog title last. Other languages keep the
-    catalog title first. Identity and capability still precede this rank.
+    A Polish request puts a translated-title match first, then the shared
+    Polish series lookup, then the catalog series, and the catalog title last.
+    The order matters: "Dungeon Crawler Carl" is the Polish series name too, so
+    its results can still be English, while "Sądny dzień Carla" only names the
+    Polish edition. Other languages keep the catalog title first. Identity and
+    capability still precede this rank.
     """
 
     keys = tuple(str(key) for key in query_keys or ())
+    edition_title = any(key.startswith("edition:title") for key in keys)
+    edition_series = any(key.startswith("edition:series") for key in keys)
     edition = any(key == "edition" or key.startswith("edition:") for key in keys)
     series = any(key == "series" or key.startswith("series:") for key in keys)
     book = "book" in keys
     polish = (catalog_language(language) or "").split("-")[0] == "pl"
     if polish:
-        if edition:
+        if edition_title:
             return 0
-        if series:
+        if edition_series:
             return 1
-        if book:
+        if edition:
+            return 1
+        if series:
             return 2
-        return 1
+        if book:
+            return 3
+        return 2
     if book:
         return 0
     if series:
@@ -839,7 +848,7 @@ def ranking_key(release, assessment, preferences, *, query_keys=None, language=N
             and not (release.details or {}).get("query_keys")
         )
         provenance = (
-            1
+            2
             if legacy
             else query_priority(keys, language if language is not None else preferences.language),
         )
