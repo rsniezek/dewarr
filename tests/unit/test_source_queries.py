@@ -99,3 +99,59 @@ async def test_alternate_language_terms_precede_series_and_keep_their_language(m
     assert plan["queries"][1]["language"] == "pl"
     assert plan["edition_languages"] == ["pl"]
     assert plan["edition_providers"] == ["custom:lc"]
+
+
+def test_scope_ignores_provider_derived_edition_terms():
+    from app.domain.source_queries import same_scope
+
+    book = {"key": "book", "kind": "book", "query": "Kinslayer", "evidence": []}
+    edition = {
+        "key": "edition:title:0",
+        "kind": "edition",
+        "query": "Bratobójca",
+        "language": "pl",
+        "evidence": [{"provider": "custom:lc"}],
+    }
+    series = {"key": "series:0", "kind": "series", "query": "Wojna Lotosowa", "evidence": []}
+
+    # A provider outage drops edition terms; the work itself did not change.
+    assert same_scope({"queries": [book, edition, series]}, {"queries": [book, series]})
+    # A changed catalog-derived series term still invalidates the search.
+    assert not same_scope(
+        {"queries": [book, series]},
+        {"queries": [book, {**series, "query": "Another series"}]},
+    )
+
+
+async def test_scope_plan_never_calls_the_edition_provider(monkeypatch):
+    from uuid import uuid4
+
+    from app.domain import edition_queries, source_queries
+
+    class Empty:
+        def all(self):
+            return []
+
+    class FakeDb:
+        async def scalars(self, statement):
+            return []
+
+        async def execute(self, statement):
+            return Empty()
+
+    async def fail(*args, **kwargs):
+        raise AssertionError("the edition provider must not be queried for a scope check")
+
+    monkeypatch.setattr(edition_queries, "plan", fail)
+    plan = await source_queries.plan(
+        FakeDb(),
+        SimpleNamespace(id=uuid4(), role="member"),
+        SimpleNamespace(id=uuid4(), title="Kinslayer", authors=["Jay Kristoff"]),
+        "Kinslayer",
+        True,
+        editions=False,
+    )
+
+    assert [term["query"] for term in plan["queries"]] == ["Kinslayer"]
+    assert plan["edition_providers"] == []
+    assert plan["edition_languages"] == []

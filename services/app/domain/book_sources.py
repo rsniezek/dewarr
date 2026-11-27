@@ -372,6 +372,9 @@ async def checked(db, identifier, user_id=None):
     if "query_plan" in operation.payload and not (
         preparation and preparation["state"] in series_preparation.ACTIVE
     ):
+        # Scope checks must be deterministic and cheap. Edition terms come
+        # from a remote metadata provider and are preserved by the stored plan;
+        # a provider outage must not invalidate a search that is already running.
         current = await source_queries.plan(
             db,
             user,
@@ -379,6 +382,7 @@ async def checked(db, identifier, user_id=None):
             operation.payload["query"],
             operation.payload["profile"]["preferences"].get("search_series", True),
             medium=operation.payload.get("medium") or "all",
+            editions=False,
         )
         changed = changed or not source_queries.same_scope(current, operation.payload["query_plan"])
     return operation, changed
