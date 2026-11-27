@@ -13594,19 +13594,13 @@ export interface components {
       /** Provider */
       provider: string;
       /** External Id */
-      external_id: string;
-      /**
-       * Record Id
-       * Format: uuid
-       */
-      record_id: string;
+      external_id?: string | null;
+      /** Record Id */
+      record_id?: string | null;
       /** Member Id */
       member_id?: string | null;
-      /**
-       * Observed At
-       * Format: date-time
-       */
-      observed_at: string;
+      /** Observed At */
+      observed_at?: string | null;
     };
     /** SearchQueryPlan */
     SearchQueryPlan: {

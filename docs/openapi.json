@@ -39427,12 +39427,26 @@
             "title": "Provider"
           },
           "external_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "External Id"
           },
           "record_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Record Id"
           },
           "member_id": {
@@ -39447,18 +39461,22 @@
             "title": "Member Id"
           },
           "observed_at": {
-            "type": "string",
-            "format": "date-time",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Observed At"
           }
         },
         "type": "object",
         "required": [
           "kind",
-          "provider",
-          "external_id",
-          "record_id",
-          "observed_at"
+          "provider"
         ],
         "title": "SearchQueryEvidence"
       },
