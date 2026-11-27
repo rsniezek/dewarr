@@ -35668,6 +35668,21 @@
             "minimum": 1.0,
             "title": "Limit",
             "default": 50
+          },
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categories"
           }
         },
         "type": "object",

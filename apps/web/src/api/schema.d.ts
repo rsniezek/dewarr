@@ -12162,6 +12162,8 @@ export interface components {
        * @default 50
        */
       limit: number;
+      /** Categories */
+      categories?: number[] | null;
     };
     /** ProxyHealthView */
     ProxyHealthView: {

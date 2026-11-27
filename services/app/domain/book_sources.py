@@ -795,6 +795,13 @@ async def run(identifier, source):
                                 "generation": generation,
                                 "indexer_id": indexer.id,
                                 "paging": indexer.supports_pagination,
+                                # Prowlarr skips an indexer when every requested
+                                # category is unsupported; remember what this
+                                # indexer advertises so the search can narrow
+                                # to its parents instead of returning zero.
+                                "categories": sorted(
+                                    set(indexer.categories) & {3000, 3030, 7000, 7020}
+                                ),
                                 "count": 0,
                                 "message": "Waiting to search",
                                 "query_key": term["key"],
@@ -823,8 +830,15 @@ async def run(identifier, source):
                     ):
                         return
 
+                    indexer_id = state["indexer_id"]
+                    indexer_categories = state.get("categories")
+
                     async def fetch_indexer(
-                        query, offset, generation=generation, indexer_id=state["indexer_id"]
+                        query,
+                        offset,
+                        generation=generation,
+                        indexer_id=indexer_id,
+                        categories=indexer_categories,
                     ):
                         return await prowlarr_call(
                             owner_id,
@@ -833,6 +847,7 @@ async def run(identifier, source):
                                 q=query,
                                 medium=payload["medium"],
                                 indexer_id=indexer_id,
+                                categories=categories,
                                 offset=offset,
                                 limit=50,
                             ),
