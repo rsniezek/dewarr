@@ -461,10 +461,16 @@ class DirectClient:
             version=_safe(body.get("version"), 40) or None,
             provider=provider[:120],
             contract=contract or (CONTRACT if "account" in body or "version" in body else None),
-            roles={str(value) for value in roles or [] if str(value).strip()},
-            languages=[
-                str(value).strip().lower()[:20] for value in languages or [] if str(value).strip()
-            ][:50],
+            roles=(
+                {str(value).strip() for value in roles if str(value).strip()}
+                if isinstance(roles, list)
+                else set()
+            ),
+            languages=(
+                [str(value).strip().lower()[:20] for value in languages if str(value).strip()][:50]
+                if isinstance(languages, list)
+                else []
+            ),
             operations=(
                 {str(value) for value in operations}
                 if isinstance(operations, list)
