@@ -412,11 +412,9 @@ export default function SourceReleaseDetails({
                         </p>
                       )}
                       <p className="muted">
-                        Only the matching{" "}
                         {chomikuj.details?.single_file === true
-                          ? "file"
-                          : "files"}{" "}
-                        listed here are downloaded; the folder may contain more.
+                          ? "Only the matching file listed here is downloaded; the folder may contain more."
+                          : "Only the matching files listed here are downloaded; the folder may contain more."}
                       </p>
                       {!chomikuj.size_exact && (
                         <p className="muted">
