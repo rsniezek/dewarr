@@ -361,7 +361,7 @@ export default function DownloadMatchReview({
                     : destination?.mode === "copy"
                       ? "The library gets its own copy; the downloaded folder stays in place."
                       : "The library destination decides how files are stored."}{" "}
-                  <Link to="/settings#naming">Change</Link>
+                  <Link to="/settings#libraries">Change</Link>
                 </dd>
               </div>
             </dl>
@@ -465,7 +465,8 @@ export default function DownloadMatchReview({
               (download.destination_id && !destination)) && (
               <p>
                 Connect a library folder in{" "}
-                <Link to="/settings#naming">Library settings</Link> to continue.
+                <Link to="/settings#libraries">Library settings</Link> to
+                continue.
               </p>
             )}
             <div className="actions">
