@@ -22,7 +22,11 @@ from app.domain.automatic_eligibility import eligibility
 from app.domain.download_attempts import transfer_stage
 from app.domain.downloaders import mapped_path
 from app.domain.release_profiles import ReleasePreferences
-from app.domain.slskd_connection import LEASE_SECONDS
+from app.domain.slskd_connection import (
+    LEASE_SECONDS,
+    merge_extra_search,
+    search_extra_queries,
+)
 
 KEY = "k" * 16
 
@@ -445,6 +449,67 @@ def _album():
         title="Album",
         authors=["Writer"],
     )[0]
+
+
+def test_alternate_language_results_merge_and_keep_per_term_provenance():
+    catalog = _album().model_copy(update={"source_id": "peer:catalog", "details": {}})
+    translated = _album().model_copy(
+        update={
+            "source_id": "peer:translated",
+            "title": "Sądny dzień Carla",
+            "details": {},
+        }
+    )
+
+    merged = merge_extra_search(
+        [catalog], [catalog.model_copy(), translated], key="edition:title:0"
+    )
+
+    assert [release.source_id for release in merged] == ["peer:catalog", "peer:translated"]
+    assert merged[0].details["query_keys"] == ["book", "edition:title:0"]
+    assert merged[1].details["query_keys"] == ["edition:title:0"]
+
+    once = merge_extra_search([catalog], [translated], key="edition:title:0")
+    twice = merge_extra_search(once, [translated], key="edition:series:1")
+    recorded = next(item for item in twice if item.source_id == "peer:translated")
+    # A hit introduced by an extra query must not claim the catalog query.
+    assert recorded.details["query_keys"] == ["edition:series:1", "edition:title:0"]
+
+
+@pytest.mark.asyncio
+async def test_extra_query_failure_does_not_hide_catalog_results_and_stays_bounded():
+    class Client:
+        def __init__(self):
+            self.calls = []
+
+        async def search(self, query, *, title, authors, observed_at):
+            self.calls.append(query)
+            if query == "Bratobójca":
+                raise AdapterError(FailureKind.UNAVAILABLE, "down")
+            return [_album().model_copy(update={"source_id": "peer:translated", "details": {}})]
+
+    catalog = _album().model_copy(update={"source_id": "peer:catalog", "details": {}})
+    client = Client()
+    merged = await search_extra_queries(
+        client,
+        {
+            "q": "Kinslayer",
+            "title": "Kinslayer",
+            "authors": ["Writer"],
+            "observed_at": datetime.now(UTC),
+        },
+        [
+            {"key": "edition:title:0", "query": "Bratobójca"},
+            {"key": "edition:series:1", "query": "Wojna Lotosowa"},
+            {"key": "edition:title:2", "query": "not run"},
+        ],
+        [catalog],
+    )
+
+    assert client.calls == ["Bratobójca", "Wojna Lotosowa"]
+    assert [release.source_id for release in merged] == ["peer:catalog", "peer:translated"]
+    translated = merged[1]
+    assert translated.details["query_keys"] == ["edition:series:1"]
 
 
 @pytest.mark.asyncio
