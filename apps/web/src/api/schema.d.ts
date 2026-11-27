@@ -4836,6 +4836,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/source-searches/{search_id}/results/{result_id}/folder-url": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Direct Folder Url
+     * @description Resolve a direct sidecar's public folder location, when it has one.
+     */
+    get: operations["direct_folder_url_api_source_searches__search_id__results__result_id__folder_url_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/source-searches/{search_id}/results/{result_id}/contents": {
     parameters: {
       query?: never;
@@ -6658,11 +6678,8 @@ export interface components {
     BookData: {
       /** Rating */
       rating?: number | null;
-      /**
-       * Provider
-       * @enum {string}
-       */
-      provider: "hardcover" | "openlibrary" | "audible" | "custom";
+      /** Provider */
+      provider: string;
       /** External Id */
       external_id: string;
       /** Title */
@@ -7836,6 +7853,17 @@ export interface components {
       /** Selected */
       selected: number;
     };
+    /** CustomProviderView */
+    CustomProviderView: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Languages */
+      languages?: string[];
+      /** Role */
+      role: string;
+    };
     /** DecisionInput */
     DecisionInput: {
       /**
@@ -8012,6 +8040,103 @@ export interface components {
       server_kind: string;
       /** Client Routes */
       client_routes?: components["schemas"]["ClientRouteView"][];
+    };
+    /** DirectFile */
+    DirectFile: {
+      /** File Id */
+      file_id: string;
+      /** Name */
+      name: string;
+      /** Size Bytes */
+      size_bytes: number;
+    };
+    /** DirectFolderUrlView */
+    DirectFolderUrlView: {
+      /** Source Id */
+      source_id: string;
+      /** Account Name */
+      account_name?: string | null;
+      /** Path */
+      path?: string[];
+      /** Web Url */
+      web_url: string;
+    };
+    /**
+     * DirectRelease
+     * @description One sidecar folder (or single file) as a source observation.
+     */
+    DirectRelease: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      source: "direct";
+      /** Source Id */
+      source_id: string;
+      /** Indexer Id */
+      indexer_id?: string | null;
+      /** Raw Title */
+      raw_title: string;
+      /** Medium */
+      medium?: ("ebook" | "audio") | null;
+      /** Authors */
+      authors?: string[];
+      /** Narrators */
+      narrators?: string[];
+      /** Language */
+      language?: string | null;
+      /** Formats */
+      formats?: string[];
+      /** Size Bytes */
+      size_bytes?: number | null;
+      /** Seeders */
+      seeders?: number | null;
+      /** Description */
+      description?: string | null;
+      /** Coverage */
+      coverage?: components["schemas"]["CoverageClaim"][];
+      /**
+       * Protocol
+       * @default direct
+       * @constant
+       */
+      protocol: "direct";
+      /** Details */
+      details?: {
+        [key: string]: unknown;
+      };
+      /**
+       * Provider
+       * @default direct
+       */
+      provider: string;
+      /** Title */
+      title: string;
+      /**
+       * Observed At
+       * Format: date-time
+       */
+      observed_at: string;
+      /** Folder Id */
+      folder_id?: string | null;
+      /** Folder Name */
+      folder_name?: string | null;
+      /** Account Id */
+      account_id?: string | null;
+      /** Files */
+      files?: components["schemas"]["DirectFile"][];
+      /**
+       * Size Exact
+       * @default false
+       */
+      size_exact: boolean;
+      /**
+       * Acquisition Supported
+       * @default true
+       */
+      acquisition_supported: boolean;
+      /** Limitation */
+      limitation?: string | null;
     };
     /** DiscoverInput */
     DiscoverInput: {
@@ -8308,7 +8433,13 @@ export interface components {
        * @default qbittorrent
        * @enum {string}
        */
-      kind: "qbittorrent" | "transmission" | "deluge" | "sabnzbd" | "nzbget";
+      kind:
+        | "qbittorrent"
+        | "transmission"
+        | "deluge"
+        | "sabnzbd"
+        | "nzbget"
+        | "direct";
       /**
        * Name
        * @default qBittorrent
@@ -8370,7 +8501,8 @@ export interface components {
         | "deluge"
         | "sabnzbd"
         | "nzbget"
-        | "slskd";
+        | "slskd"
+        | "direct";
       /** Name */
       name: string;
       /** Base Url */
@@ -8556,6 +8688,34 @@ export interface components {
       state: string;
       /** Meets Requirements */
       meets_requirements: boolean;
+    };
+    /**
+     * FileEdition
+     * @description A catalog edition the linked release supports but the catalog lacks.
+     */
+    FileEdition: {
+      /** Title */
+      title: string;
+      /** Language */
+      language?: string | null;
+      /** Isbn */
+      isbn?: string | null;
+      /** Series */
+      series?: string | null;
+      /** Series Index */
+      series_index?: string | null;
+      /**
+       * Narrators
+       * @default []
+       */
+      narrators: string[];
+      /**
+       * Basis
+       * @constant
+       */
+      basis: "edition_resolution";
+      /** Satisfies Request */
+      satisfies_request?: boolean | null;
     };
     /** FileEditionInput */
     FileEditionInput: {
@@ -9159,6 +9319,8 @@ export interface components {
        * @default false
        */
       truncated: boolean;
+      request?: components["schemas"]["MatchRequest"] | null;
+      file_edition?: components["schemas"]["FileEdition"] | null;
       /** Revision */
       revision: string;
     };
@@ -10319,6 +10481,8 @@ export interface components {
       reasons: string[];
       /** Conflicts */
       conflicts: string[];
+      /** Satisfies Request */
+      satisfies_request?: boolean | null;
       /** Version Revision */
       version_revision: string;
       /** Work Revision */
@@ -10359,9 +10523,16 @@ export interface components {
       limit: number;
       /**
        * Matcher Version
-       * @default 8
+       * @default 10
        */
       matcher_version: number;
+    };
+    /** MatchRequest */
+    MatchRequest: {
+      /** Medium */
+      medium: string;
+      /** Language */
+      language?: string | null;
     };
     /** MatchResult */
     MatchResult: {
@@ -10440,6 +10611,8 @@ export interface components {
     MetadataCapabilities: {
       /** Custom Metadata */
       custom_metadata: boolean;
+      /** Custom Providers */
+      custom_providers?: components["schemas"]["CustomProviderView"][];
       /** Audible Region */
       audible_region: string;
       /** Proxy Configured */
@@ -10465,9 +10638,8 @@ export interface components {
       /**
        * Primary
        * @default hardcover
-       * @enum {string}
        */
-      primary: "hardcover" | "openlibrary";
+      primary: string;
       /**
        * Automatic Enrichment
        * @default true
@@ -10521,11 +10693,8 @@ export interface components {
     };
     /** MetadataSearchPage */
     MetadataSearchPage: {
-      /**
-       * Provider
-       * @enum {string}
-       */
-      provider: "hardcover" | "openlibrary" | "audible" | "custom";
+      /** Provider */
+      provider: string;
       /** Items */
       items: components["schemas"]["BookData"][];
       /** Page */
@@ -11662,6 +11831,8 @@ export interface components {
       torrent_downloader_id?: string | null;
       /** Usenet Downloader Id */
       usenet_downloader_id?: string | null;
+      /** Direct Downloader Id */
+      direct_downloader_id?: string | null;
       /** Ebook Destination Id */
       ebook_destination_id?: string | null;
       /** Audio Destination Id */
@@ -11865,6 +12036,8 @@ export interface components {
       supports_pagination: boolean;
       /** Categories */
       categories: number[];
+      /** Language */
+      language?: string | null;
       /** Native Mam */
       native_mam: boolean;
       /**
@@ -11979,6 +12152,8 @@ export interface components {
        * @default 50
        */
       limit: number;
+      /** Categories */
+      categories?: number[] | null;
     };
     /** ProxyHealthView */
     ProxyHealthView: {
@@ -12136,7 +12311,8 @@ export interface components {
         | components["schemas"]["MAMRelease"]
         | components["schemas"]["ProwlarrRelease"]
         | components["schemas"]["ABBRelease"]
-        | components["schemas"]["SlskdRelease"];
+        | components["schemas"]["SlskdRelease"]
+        | components["schemas"]["DirectRelease"];
       assessment: components["schemas"]["ReleaseAssessment"];
       /**
        * Expires At
@@ -12779,6 +12955,8 @@ export interface components {
       torrent_downloader_id?: string | null;
       /** Usenet Downloader Id */
       usenet_downloader_id?: string | null;
+      /** Direct Downloader Id */
+      direct_downloader_id?: string | null;
       /** Ebook Destination Id */
       ebook_destination_id?: string | null;
       /** Audio Destination Id */
@@ -13391,19 +13569,13 @@ export interface components {
       /** Provider */
       provider: string;
       /** External Id */
-      external_id: string;
-      /**
-       * Record Id
-       * Format: uuid
-       */
-      record_id: string;
+      external_id?: string | null;
+      /** Record Id */
+      record_id?: string | null;
       /** Member Id */
       member_id?: string | null;
-      /**
-       * Observed At
-       * Format: date-time
-       */
-      observed_at: string;
+      /** Observed At */
+      observed_at?: string | null;
     };
     /** SearchQueryPlan */
     SearchQueryPlan: {
@@ -13420,6 +13592,8 @@ export interface components {
       kind: string;
       /** Query */
       query: string;
+      /** Language */
+      language?: string | null;
       /** Evidence */
       evidence: components["schemas"]["SearchQueryEvidence"][];
     };
@@ -13429,6 +13603,8 @@ export interface components {
       key: string;
       /** Name */
       name: string;
+      /** Source Type */
+      source_type?: string | null;
       /** State */
       state: string;
       /**
@@ -13447,6 +13623,10 @@ export interface components {
       observed_at?: string | null;
       /** Query */
       query?: string | null;
+      /** Queries */
+      queries?: string[];
+      /** Warnings */
+      warnings?: string[];
     };
     /** SeenInput */
     SeenInput: {
@@ -14246,7 +14426,8 @@ export interface components {
         | components["schemas"]["MAMRelease"]
         | components["schemas"]["ProwlarrRelease"]
         | components["schemas"]["ABBRelease"]
-        | components["schemas"]["SlskdRelease"];
+        | components["schemas"]["SlskdRelease"]
+        | components["schemas"]["DirectRelease"];
       /**
        * Dispatch Available
        * @default false
@@ -14394,11 +14575,8 @@ export interface components {
       work_id?: string | null;
       /** Revision */
       revision?: string | null;
-      /**
-       * Provider
-       * @enum {string}
-       */
-      provider: "hardcover" | "openlibrary" | "audible" | "custom";
+      /** Provider */
+      provider: string;
       /** External Id */
       external_id: string;
       /** Title */
@@ -15156,11 +15334,8 @@ export interface components {
     };
     /** MatchInput */
     app__api__metadata__MatchInput: {
-      /**
-       * Provider
-       * @enum {string}
-       */
-      provider: "hardcover" | "openlibrary" | "audible" | "custom";
+      /** Provider */
+      provider: string;
       /** External Id */
       external_id: string;
       /**
@@ -21885,8 +22060,7 @@ export interface operations {
     parameters: {
       query: {
         q: string;
-        provider?:
-          "automatic" | "hardcover" | "openlibrary" | "audible" | "custom";
+        provider?: string;
         page?: number;
       };
       header?: never;
@@ -21920,7 +22094,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        provider: "hardcover" | "openlibrary" | "audible" | "custom";
+        provider: string;
         external_id: string;
       };
       cookie?: never;
@@ -22016,7 +22190,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        provider: "hardcover" | "openlibrary" | "audible" | "custom";
+        provider: string;
         external_id: string;
       };
       cookie?: never;
@@ -25262,6 +25436,38 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["OperationView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  direct_folder_url_api_source_searches__search_id__results__result_id__folder_url_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        search_id: string;
+        result_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DirectFolderUrlView"];
         };
       };
       /** @description Validation Error */
