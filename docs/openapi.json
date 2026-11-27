@@ -31420,7 +31420,7 @@
           "matcher_version": {
             "type": "integer",
             "title": "Matcher Version",
-            "default": 9
+            "default": 10
           }
         },
         "additionalProperties": false,

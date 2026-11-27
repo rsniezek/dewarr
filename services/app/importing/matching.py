@@ -32,7 +32,7 @@ from app.importing.match_evidence import (
 from app.importing.naming import StrictModel, fingerprint
 from app.importing.versioning import version_revision
 
-MATCHER_VERSION = 9
+MATCHER_VERSION = 10
 MAX_CANDIDATES = 50
 
 
@@ -367,6 +367,7 @@ async def match_group(db, snapshot, grouping_revision, group, *, inspection=None
         key=lambda row: (not row.identifier_match, len(row.conflicts), str(row.version_id))
     )
     identified = [row for row in candidates if row.identifier_match]
+    file_edition = file_edition_evidence(facts, resolution, request_rule, medium=group.medium)
     chosen = (
         identified[0]
         if len(identified) == 1
@@ -390,6 +391,11 @@ async def match_group(db, snapshot, grouping_revision, group, *, inspection=None
         message = (
             "Possible catalog matches need review; title similarity is not an edition identifier"
         )
+    elif file_edition is not None:
+        message = (
+            "No catalog edition of this format matches. "
+            "The linked release identifies an edition that can be added from these files"
+        )
     else:
         message = (
             "No catalog edition of this format matches. "
@@ -412,13 +418,7 @@ async def match_group(db, snapshot, grouping_revision, group, *, inspection=None
             else None
         ),
         "file_edition": (
-            evidence.model_dump(mode="json")
-            if (
-                evidence := file_edition_evidence(
-                    facts, resolution, request_rule, medium=group.medium
-                )
-            )
-            else None
+            file_edition.model_dump(mode="json") if file_edition is not None else None
         ),
     }
     return GroupMatch(

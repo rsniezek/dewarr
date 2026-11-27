@@ -10535,7 +10535,7 @@ export interface components {
       limit: number;
       /**
        * Matcher Version
-       * @default 9
+       * @default 10
        */
       matcher_version: number;
     };
