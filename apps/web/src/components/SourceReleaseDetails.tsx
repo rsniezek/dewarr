@@ -11,6 +11,7 @@ import {
   editionLabel,
   editionResolution,
   matchBasisLabel,
+  queryKeyLabel,
 } from "../sourceEvidence";
 
 type Item = components["schemas"]["BookSearchView"]["items"][number];
@@ -383,6 +384,13 @@ export default function SourceReleaseDetails({
                                 `${s.name}${s.position ? ` · ${s.position}` : ""}`,
                             )
                             .join(", ") || "Not supplied",
+                      }
+                    : {}),
+                  ...(item.query_keys?.length
+                    ? {
+                        "Found by": item.query_keys
+                          .map(queryKeyLabel)
+                          .join(", "),
                       }
                     : {}),
                   ...(chomikuj

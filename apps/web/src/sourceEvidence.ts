@@ -48,6 +48,16 @@ export function matchBasisLabel(value: string | null | undefined): string {
   return MATCH_BASIS[value] ?? value.replaceAll("-", " ");
 }
 
+/** Why a source result appeared: the catalog title or a Polish edition term. */
+export function queryKeyLabel(value: string): string {
+  if (value === "book") return "catalog title";
+  if (value.startsWith("edition:title")) return "Polish edition title";
+  if (value.startsWith("edition:series")) return "Polish edition series";
+  if (value.startsWith("edition:author")) return "author";
+  if (value.startsWith("series")) return "catalog series";
+  return value.replaceAll(":", " ");
+}
+
 /** Human label for a resolved edition, e.g. `“Bratobójca” of “Kinslayer”`. */
 export function editionLabel(edition: EditionResolution): string {
   const title = edition.title || "Polish edition";

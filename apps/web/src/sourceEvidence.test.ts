@@ -4,6 +4,7 @@ import {
   editionLabel,
   editionResolution,
   matchBasisLabel,
+  queryKeyLabel,
 } from "./sourceEvidence.ts";
 
 const RESOLUTION = {
@@ -51,4 +52,12 @@ test("the edition label names both sides of the link", () => {
   );
   assert.equal(editionLabel({ title: "Bratobójca" }), "“Bratobójca”");
   assert.equal(editionLabel({}), "“Polish edition”");
+});
+
+test("query provenance is explained instead of exposing plan keys", () => {
+  assert.equal(queryKeyLabel("book"), "catalog title");
+  assert.equal(queryKeyLabel("edition:title:0"), "Polish edition title");
+  assert.equal(queryKeyLabel("edition:series:1"), "Polish edition series");
+  assert.equal(queryKeyLabel("series:0"), "catalog series");
+  assert.equal(queryKeyLabel("other:key"), "other key");
 });
